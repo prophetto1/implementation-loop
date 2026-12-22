@@ -14,38 +14,38 @@
   "workerProfiles": {
     "builder": {
       "harness": "launcher",
-      "launcher": "agent-cli",
+      "launcher": "gdsf",
       "family": "prompt-file",
       "session": "builder",
-      "model": ""
+      "model": "DeepSeek Flash max via Grok Build (gdsf)"
     },
     "watcher": {
       "harness": "launcher",
-      "launcher": "agent-cli",
+      "launcher": "gastra",
       "family": "prompt-file",
       "session": "watcher",
-      "model": ""
+      "model": "Codex Astra 6.3 max via Grok Build (gastra)"
     },
     "evaluator": {
       "harness": "launcher",
-      "launcher": "agent-cli",
+      "launcher": "gastra",
       "family": "prompt-file",
       "session": "evaluator",
-      "model": ""
+      "model": "Codex Astra 6.3 max via Grok Build (gastra)"
     },
     "verifier": {
       "harness": "launcher",
-      "launcher": "agent-cli",
+      "launcher": "gsol",
       "family": "prompt-file",
       "session": "verifier",
-      "model": ""
+      "model": "Codex Sol max via Grok Build (gsol)"
     },
     "blind-reviewer": {
       "harness": "launcher",
-      "launcher": "agent-cli",
+      "launcher": "gastra",
       "family": "prompt-file",
       "session": "blind-reviewer",
-      "model": ""
+      "model": "Codex Astra 6.3 max via Grok Build (gastra)"
     }
   },
   "workers": {

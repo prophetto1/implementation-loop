@@ -87,11 +87,14 @@ export function createLauncherHarness({ launcher, family = null, cwd = process.c
       };
       const isWindows = process.platform === 'win32';
       const command = isWindows ? (process.env.ComSpec || 'cmd.exe') : launcher;
-      const commandArgs = isWindows
-        ? ['/d', '/s', '/c', [launcher, ...args].map((part) => `"${String(part).replace(/"/g, '')}"`).join(' ')]
-        : args;
+      const quoteForCmd = (part) => {
+        const text = String(part);
+        return /[\s"&|<>^()]/.test(text) ? `"${text.replace(/"/g, '')}"` : text;
+      };
+      const commandLine = [launcher, ...args].map(quoteForCmd).join(' ');
+      const commandArgs = isWindows ? ['/d', '/s', '/c', commandLine] : args;
       await new Promise((resolve, reject) => {
-        const child = spawn(command, commandArgs, { shell: false, cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+        const child = spawn(command, commandArgs, { shell: false, cwd, env: childEnv, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, windowsVerbatimArguments: isWindows });
         let timedOut = false;
         let timer = null;
         if (timeoutMs > 0) {

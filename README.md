@@ -1,15 +1,22 @@
 # Implementation Loop
 
-A seven-stage, contract-gated delivery loop for coding agents. The loop is driven by a deterministic runner (Node.js + SQLite) that owns the state machine, validates every stage output against JSON Schemas and artifact guardrails, and advances only on a valid verdict.
+![The Implementation Loop: seven stages with a watchtower sidecar, evaluator, verifier and contract gates](docs/loop.png)
+
+A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.
+
+| | |
+| --- | --- |
+| **Builder** | One continuous session owns requirements, planning, building and fixing (stages 1, 2, 4, 6). |
+| **Reviewers** | An independent evaluator approves the plan and reviews the implementation by rule; a verifier signs off only on re-run evidence (stages 3, 5, 7). |
+| **Watchtower** | A read-only sidecar watches the builder during implementation and fixing, recording drift, stalls, scope creep and unverified claims (stages 4 and 6). |
+| **Contracts** | Every stage writes a JSON artifact with a verdict envelope, validated against its JSON Schema and artifact guardrails. |
+| **Orchestrator** | Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation — it loads no skill and reads no prompt file. |
+| **Skills & audit** | Portable SKILL.md skills; after iffy runs (REWORK, FINDINGS, FAIL, findings or watch irregularities) a cold plan-agnostic blind reviewer audits the finished implementation from the code alone. |
 
 **Stages:** 1 Requirements → 2 Plan → 3 Plan review (evaluator approves or sends back) → 4 Implementation → 5 Implementation review → 6 Fix findings → 7 Verification → Done.
 
-- **Builder** — one continuous session owns requirements, planning, implementation and fixes (stages 1, 2, 4, 6).
-- **Watchtower** — a read-only sidecar that watches the builder during stages 4 and 6 and records drift, stalls, scope creep and unverified claims (`04-watch.json`, `06-watch.json`).
-- **Evaluator** — independently reviews the plan (3: `APPROVED` / `REWORK`) and the implementation (5: `PASS` / `FINDINGS`).
-- **Verifier** — signs off only on re-run evidence (7: `PASS` / `FAIL`).
-- **Blind reviewer** — a cold, plan-agnostic post-run audit triggered after iffy runs or periodically (`08-blind-review.json`).
 - **Room messages** — run members coordinate through an in-run message log (`runner/message.mjs`, `runs/<run-id>/messages/room.ndjson`).
+- **Blind reviewer** — a cold, plan-agnostic post-run audit triggered after iffy runs or periodically (`08-blind-review.json`).
 
 ## Layout
 
@@ -21,7 +28,8 @@ A seven-stage, contract-gated delivery loop for coding agents. The loop is drive
 | `scripts/` | State machine and SQLite store (`pipeline.mjs`, `pipeline-db.mjs`) |
 | `skills/` | The 9 portable `SKILL.md` skills used by the stages |
 | `hooks/`, `storage/`, `sandbox/` | Stage hook, SQLite schema, WSL2 Docker sandbox |
-| `roles.md`, `references/` | Role definitions and prior-art notes |
+| `roles.md`, `references/`, `docs/` | Role definitions, prior-art notes, loop diagram |
+| `LICENSE` | MIT license |
 
 ## Quick start
 
@@ -67,3 +75,7 @@ node runner/runner.mjs demo-loops --harness fake --fake-script plan.json
 `runner/runner.config.json` holds defaults (DB, runs root, skills root, harness, worker profiles). Worker mode (`--harness workers`) launches real agents through `runner/harnesses/launcher.mjs`; edit the `workerProfiles` entries for your own launcher command. A profile's `family` selects the CLI argument shape: `prompt-file` (`--prompt-file`, optional session ids), `query-file` (`--query-file --oneshot`), `stdin-dash` (`-p -`) or `stdin-print` (`-p`). The default harness is `fake`, which needs no models or credentials.
 
 See `roles.md` for role boundaries and `contracts/index.json` for the contract map.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
