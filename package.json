@@ -1,0 +1,14 @@
+{
+  "name": "implementation-loop",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Seven-stage, contract-gated delivery loop for coding agents: deterministic runner, JSON contracts, watchtower sidecar, evaluator, verifier and blind review.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.5"
+  },
+  "scripts": {
+    "test": "node --test runner/tests/runner.test.mjs",
+    "demo": "node runner/runner.mjs demo-1 --title \"Demo run\" --harness fake"
+  }
+}

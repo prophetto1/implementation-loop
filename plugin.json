@@ -1,7 +1,7 @@
 {
   "name": "implementation-loop",
   "title": "Implementation Loop",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
   "highlights": [
     {

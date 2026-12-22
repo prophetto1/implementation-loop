@@ -1,5 +1,8 @@
 # Implementation Loop
 
+[![runner tests](https://github.com/prophetto1/implementation-loop/actions/workflows/test.yml/badge.svg)](https://github.com/prophetto1/implementation-loop/actions/workflows/test.yml)
+[![license: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 ![The Implementation Loop: seven stages with a watchtower sidecar, evaluator, verifier and contract gates](docs/loop.png)
 
 A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.
@@ -11,7 +14,7 @@ A seven-stage delivery loop that carries work from requirements to verified comp
 | **Watchtower** | A read-only sidecar watches the builder during implementation and fixing, recording drift, stalls, scope creep and unverified claims (stages 4 and 6). |
 | **Contracts** | Every stage writes a JSON artifact with a verdict envelope, validated against its JSON Schema and artifact guardrails. |
 | **Orchestrator** | Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation — it loads no skill and reads no prompt file. |
-| **Skills & audit** | Portable SKILL.md skills; after iffy runs (REWORK, FINDINGS, FAIL, findings or watch irregularities) a cold plan-agnostic blind reviewer audits the finished implementation from the code alone. |
+| **Skills & audit** | Portable SKILL.md skills; after iffy runs (REWORK, FINDINGS, FAIL, findings or watch irregularities) or every `blindReviewEvery` clean runs (default 5), a cold plan-agnostic blind reviewer audits the finished implementation from the code alone. |
 
 **Stages:** 1 Requirements → 2 Plan → 3 Plan review (evaluator approves or sends back) → 4 Implementation → 5 Implementation review → 6 Fix findings → 7 Verification → Done.
 
@@ -29,11 +32,12 @@ A seven-stage delivery loop that carries work from requirements to verified comp
 | `skills/` | The 9 portable `SKILL.md` skills used by the stages |
 | `hooks/`, `storage/`, `sandbox/` | Stage hook, SQLite schema, WSL2 Docker sandbox |
 | `roles.md`, `references/`, `docs/` | Role definitions, prior-art notes, loop diagram |
+| `package.json`, `.github/workflows/` | Test script / engines declaration and CI (Node 22 & 24) |
 | `LICENSE` | MIT license |
 
 ## Quick start
 
-Requires Node.js 20+ (developed on Node 24).
+Requires **Node.js 22.5+** — the state store uses Node's built-in `node:sqlite` (developed on Node 24). No npm dependencies.
 
 ```bash
 # One complete fake run (no model calls)
@@ -49,7 +53,7 @@ node scripts/pipeline.mjs show demo-1 --db runs.db
 Run the runner test suite:
 
 ```bash
-node --test runner/tests/runner.test.mjs
+npm test        # node --test runner/tests/runner.test.mjs
 ```
 
 Scripted fake runs can exercise the loop-back paths:
@@ -62,6 +66,40 @@ Scripted fake runs can exercise the loop-back paths:
 node runner/runner.mjs demo-loops --harness fake --fake-script plan.json
 ```
 
+## What a stage output looks like
+
+Every stage writes one JSON document whose top level is the verdict envelope plus the stage payload; evaluation stages (3 and 5) embed their structured `evaluation` object. Trimmed example — `runs/<run-id>/05-implementation-review.json`:
+
+```json
+{
+  "stage": 5,
+  "runId": "example-run",
+  "skill": "evaluating-implemented-plan",
+  "verdict": "PASS",
+  "note": "Implementation matches the approved plan; all checks rerun",
+  "findings": [],
+  "date": "2026-12-22",
+  "inputsReviewed": ["02-plan.json", "04-implementation.json", "04-watch.json", "06-findings.json", "06-watch.json"],
+  "ruleApplied": "Every requirement covered, 0 blocking findings, every W-xx resolved → PASS",
+  "checksPerformed": [
+    { "check": "Every requirement has a coverage row", "passed": true },
+    { "check": "No blocking findings open", "passed": true }
+  ],
+  "observations": [],
+  "evaluation": {
+    "evaluator": { "role": "implementation-evaluator" },
+    "verdict": "PASS",
+    "planHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "coverage": [{ "requirement": "R-01", "status": "covered", "evidence": "04-implementation.json §3 / src/x.ts:42" }],
+    "priorFindings": [{ "id": "F-01", "disposition": "addressed", "evidence": "06-findings.json" }],
+    "watchIrregularities": [{ "id": "W-01", "disposition": "resolved", "evidence": "path:line / command output" }],
+    "counts": { "requirements": 1, "covered": 1, "missing": 0, "critical": 0, "high": 0, "medium": 0, "low": 0 }
+  }
+}
+```
+
+Every stage contract in `contracts/` carries the full JSON Schema and a complete `example` object you can copy.
+
 ## Loop rules
 
 - Each stage writes one JSON artifact that carries its contract content plus the verdict envelope (`verdict.schema.json`); there is no separate verdict file.
@@ -72,9 +110,28 @@ node runner/runner.mjs demo-loops --harness fake --fake-script plan.json
 
 ## Configuration
 
-`runner/runner.config.json` holds defaults (DB, runs root, skills root, harness, worker profiles). Worker mode (`--harness workers`) launches real agents through `runner/harnesses/launcher.mjs`; edit the `workerProfiles` entries for your own launcher command. A profile's `family` selects the CLI argument shape: `prompt-file` (`--prompt-file`, optional session ids), `query-file` (`--query-file --oneshot`), `stdin-dash` (`-p -`) or `stdin-print` (`-p`). The default harness is `fake`, which needs no models or credentials.
+`runner/runner.config.json` holds defaults (DB, runs root, skills root, harness, worker profiles). Worker mode (`--harness workers`) launches real agents through `runner/harnesses/launcher.mjs`. Put your own launcher settings in `runner.config.local.json` (gitignored) and pass `--config runner.config.local.json`:
+
+```json
+{
+  "harness": "workers",
+  "workerProfiles": {
+    "builder":   { "harness": "launcher", "launcher": "my-agent-cli", "family": "prompt-file", "session": "builder" },
+    "watcher":   { "harness": "launcher", "launcher": "my-agent-cli", "family": "prompt-file", "session": "watcher" },
+    "evaluator": { "harness": "launcher", "launcher": "my-agent-cli", "family": "prompt-file", "session": "evaluator" },
+    "verifier":  { "harness": "launcher", "launcher": "my-agent-cli", "family": "prompt-file", "session": "verifier" }
+  },
+  "workers": { "1": "builder", "2": "builder", "3": "evaluator", "4": "builder", "5": "evaluator", "6": "builder", "7": "verifier" }
+}
+```
+
+A profile's `family` selects the CLI argument shape: `prompt-file` (`--prompt-file`, optional session ids), `query-file` (`--query-file --oneshot`), `stdin-dash` (`-p -`) or `stdin-print` (`-p`). The default harness is `fake`, which needs no models or credentials.
 
 See `roles.md` for role boundaries and `contracts/index.json` for the contract map.
+
+## Contributing
+
+Issues and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). CI runs `npm test` on Node 22 and 24.
 
 ## License
 
