@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/verdict.schema.json",
+  "title": "Implementation Loop stage output envelope (verdict + findings)",
+  "description": "Every stage output JSON (01-requirements.json … 07-verification.json) carries this verdict envelope at top level together with its stage content (contracts/NN-*.json) and, for stages 3 and 5, the evaluation object (contracts/evaluation.schema.json). There is no separate verdict file.",
+  "type": "object",
+  "required": ["stage", "runId", "skill", "verdict", "note", "findings"],
+  "properties": {
+    "stage": { "type": "integer", "minimum": 1, "maximum": 7 },
+    "runId": { "type": "string", "minLength": 1 },
+    "skill": { "type": "string", "minLength": 1 },
+    "verdict": { "type": "string", "enum": ["DONE", "APPROVED", "REWORK", "PASS", "FINDINGS", "FAIL"] },
+    "note": { "type": "string", "minLength": 1, "description": "one-line summary" },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "contracts/findings.schema.json" },
+      "description": "findings for this stage; REWORK and FINDINGS require at least one; FAIL is expected to include findings"
+    }
+  }
+}

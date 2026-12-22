@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/07-verification.json",
+  "contract": 6,
+  "id": "verification",
+  "title": "Verification / completion report",
+  "stage": 7,
+  "label": "Verification",
+  "skill": "verification-before-completion",
+  "role": "verifier",
+  "writer": "Verifier (verifier role, stage 7)",
+  "artifact": "07-verification.json",
+  "output": "runs/<run-id>/07-verification.json",
+  "verdicts": ["PASS", "FAIL"],
+  "verdictRule": "PASS only when every requirement and planned check has been independently re-verified with current evidence, exact pass/fail counts are present, zero blocking findings are open, every prior finding disposition has been checked, and every watch irregularity W-xx from both watch reports is resolved with evidence. Otherwise FAIL with concrete findings.",
+  "positiveVerdict": "PASS",
+  "negativeVerdict": "FAIL",
+  "inputs": [
+    "01-requirements.json",
+    "02-plan.json",
+    "03-plan-review.json",
+    "04-implementation.json",
+    "04-watch.json (implementation watch sidecar)",
+    "05-implementation-review.json",
+    "06-findings.json",
+    "06-watch.json (remediation watch sidecar)",
+    "repository, commands and test/build output"
+  ],
+  "rules": [
+    "The verifier is independent of the builder and evaluator. It confirms the completion claim against the actual repo, commands and artifacts — not against anyone's summary.",
+    "PASS only when: every requirement and planned check has been independently re-verified with current evidence, exact pass/fail counts are present, zero blocking findings are open, every prior finding disposition has been checked, and every watch irregularity W-xx from both watch reports (04-watch.json, 06-watch.json) is resolved with evidence.",
+    "FAIL with concrete findings when any mandatory claim is unsupported, a test fails, counts differ from the builder's report, a watch irregularity remains unresolved, or evidence is missing/stale. FAIL loops back to the builder (stage 7 → 6 → 5 → 7).",
+    "The verifier never edits implementation files; it may run commands and inspect the repo and artifacts.",
+    "Only stage 7 PASS marks the run done in runs.db.",
+    "Numbers must be exact (passed/total, failed, skipped, unverified); never claim PASS over unverified mandatory items — state honestly what was not verified.",
+    "No style blocking: naming, formatting and layout preferences without a functional or technical consequence never cause a failed verdict."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["stage", "runId", "skill", "verdict", "note", "findings", "date", "candidate", "approvedPlanHash", "inputsAudited", "ruleApplied", "requirementVerification", "testEvidence", "priorFindingsChecked", "watchIrregularities", "notVerified", "finalCounts"],
+    "properties": {
+      "stage": { "type": "integer", "const": 7 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "const": "verification-before-completion" },
+      "verdict": { "type": "string", "enum": ["PASS", "FAIL"] },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "$ref": "findings.schema.json" } },
+      "date": { "type": "string", "minLength": 1 },
+      "candidate": { "type": "string", "minLength": 1, "description": "commit sha or working-tree state verified" },
+      "approvedPlanHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "sha256 of the approved 02-plan.json" },
+      "inputsAudited": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+      "ruleApplied": { "type": "string", "minLength": 1, "description": "the mechanical rule applied to reach the verdict" },
+      "requirementVerification": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["requirement", "claim", "check", "observed", "status"],
+          "properties": {
+            "requirement": { "type": "string", "pattern": "^R-[0-9]+$" },
+            "claim": { "type": "string", "minLength": 1 },
+            "check": { "type": "string", "minLength": 1, "description": "independent command / file / flow" },
+            "observed": { "type": "string", "minLength": 1, "description": "exact output / count" },
+            "status": { "type": "string", "enum": ["verified", "failed", "unverified"] }
+          }
+        }
+      },
+      "testEvidence": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["suite", "command", "result"],
+          "properties": {
+            "suite": { "type": "string", "minLength": 1 },
+            "command": { "type": "string", "minLength": 1 },
+            "result": { "type": "string", "minLength": 1, "description": "exact counts or exit code, e.g. 29/29 passed, exit 0" }
+          }
+        }
+      },
+      "acceptanceChecklist": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "check", "evidence", "passed"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "check": { "type": "string", "minLength": 1 },
+            "evidence": { "type": "string", "minLength": 1 },
+            "passed": { "type": "boolean" }
+          }
+        }
+      },
+      "priorFindingsChecked": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["finding", "disposition", "evidence"],
+          "properties": {
+            "finding": { "type": "string", "pattern": "^F-[0-9]+[A-Za-z0-9-]*$" },
+            "disposition": { "type": "string", "minLength": 1 },
+            "evidence": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "watchIrregularities": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "disposition", "evidence"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^W-[0-9]+$" },
+            "disposition": { "type": "string", "enum": ["resolved", "open"] },
+            "evidence": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "notVerified": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "finalCounts": {
+        "type": "object",
+        "required": ["passed", "failed", "skipped", "unverified"],
+        "additionalProperties": false,
+        "properties": {
+          "passed": { "type": "integer", "minimum": 0 },
+          "failed": { "type": "integer", "minimum": 0 },
+          "skipped": { "type": "integer", "minimum": 0 },
+          "unverified": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  },
+  "checks": [
+    { "type": "coverRequirements", "field": "requirementVerification", "key": "requirement", "message": "verification report is missing requirement {id} (\"Requirement-by-requirement verification\")" },
+    { "type": "mentionFindings", "field": "priorFindingsChecked", "key": "finding", "message": "verification report does not mention finding {ref}" },
+    { "type": "dispositionWatchIrregularities", "field": "watchIrregularities", "key": "id", "dispositions": ["resolved", "open"], "missingMessage": "report does not disposition watch irregularity {id} from the watch report(s)", "invalidMessage": "watch irregularity {id} needs a disposition (resolved / open) with evidence" },
+    { "type": "approvedPlanHash", "field": "approvedPlanHash" },
+    { "type": "exactCounts", "field": "testEvidence", "key": "result", "message": "verification report needs exact pass/fail counts (e.g. 29/29, Passed: 29)" }
+  ],
+  "example": {
+    "stage": 7,
+    "runId": "example-run",
+    "skill": "verification-before-completion",
+    "verdict": "PASS",
+    "note": "Every requirement and planned check re-verified; 29/29 tests pass",
+    "findings": [],
+    "date": "2026-12-22",
+    "candidate": "commit sha / working-tree state",
+    "approvedPlanHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "inputsAudited": ["01-requirements.json", "02-plan.json", "03-plan-review.json", "04-implementation.json", "04-watch.json", "05-implementation-review.json", "06-findings.json", "06-watch.json"],
+    "ruleApplied": "every requirement and plan check has current evidence, 0 open critical/high findings",
+    "requirementVerification": [{ "requirement": "R-01", "claim": "…", "check": "npm test", "observed": "29/29 passed", "status": "verified" }],
+    "testEvidence": [
+      { "suite": "Tests", "command": "npm test", "result": "29/29 passed" },
+      { "suite": "Typecheck / build", "command": "npm run build", "result": "exit 0" }
+    ],
+    "acceptanceChecklist": [{ "id": "R-01", "check": "…", "evidence": "29/29 passed", "passed": true }],
+    "priorFindingsChecked": [{ "finding": "F-01", "disposition": "fixed", "evidence": "disposition checked with evidence" }],
+    "watchIrregularities": [{ "id": "W-01", "disposition": "resolved", "evidence": "resolved with evidence" }],
+    "notVerified": [],
+    "finalCounts": { "passed": 29, "failed": 0, "skipped": 0, "unverified": 0 }
+  }
+}

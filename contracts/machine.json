@@ -1,0 +1,127 @@
+{
+  "contract": 8,
+  "id": "machine",
+  "title": "Machine contract (verdict + findings + embedded evaluation payload)",
+  "appliesTo": "every stage worker (the watcher writes no verdict and no gate)",
+  "files": {
+    "stageOutput": "runs/<run-id>/NN-*.json (one JSON document per stage; carries the verdict envelope + stage payload)",
+    "evaluationPayload": "embedded in runs/<run-id>/03-plan-review.json and 05-implementation-review.json under the top-level \"evaluation\" field (contracts/evaluation.schema.json)",
+    "findings": "top-level \"findings\" array of the stage output JSON (contracts/findings.schema.json)",
+    "watchReport": "runs/<run-id>/04-watch.json, 06-watch.json (watcher sidecar; status DONE, readOnly true, no verdict)"
+  },
+  "schemas": {
+    "verdictEnvelope": "verdict.schema.json",
+    "findings": "contracts/findings.schema.json",
+    "evaluation": "contracts/evaluation.schema.json",
+    "stageContracts": "contracts/NN-*.json (each declares its own output \"schema\")",
+    "watchReport": "contracts/watchtower.json (\"schema\")"
+  },
+  "verdictFile": {
+    "description": "There is no separate verdict file. Every stage writes ONE output JSON (runs/<run-id>/NN-*.json); its top-level fields include the verdict envelope and the stage payload from its contract schema. The runner validates the JSON before calling scripts/pipeline.mjs verdict.",
+    "fields": [
+      {
+        "name": "stage",
+        "required": true,
+        "rule": "integer; must equal the current stage (1-7)"
+      },
+      {
+        "name": "runId",
+        "required": true,
+        "rule": "must equal the run id"
+      },
+      {
+        "name": "skill",
+        "required": true,
+        "rule": "must equal the stage skill slug"
+      },
+      {
+        "name": "verdict",
+        "required": true,
+        "rule": "one of the stage verdicts in its contract: 1/2/4/6 DONE; 3 APPROVED|REWORK; 5 PASS|FINDINGS; 7 PASS|FAIL"
+      },
+      {
+        "name": "note",
+        "required": true,
+        "rule": "one-line summary"
+      },
+      {
+        "name": "findings",
+        "required": true,
+        "rule": "array of finding objects (may be empty); REWORK and FINDINGS require at least one; FAIL is expected to include findings; each finding follows contracts/findings.schema.json"
+      }
+    ],
+    "watchtower": {
+      "stages": [
+        4,
+        6
+      ],
+      "file": "contracts/watchtower.json",
+      "note": "The watcher is not a numbered stage and writes no verdict file: it runs as a read-only sidecar alongside the builder at stages 4 and 6 and writes only the watch report JSON (04-watch.json, 06-watch.json), which the runner validates against contracts/watchtower.json."
+    }
+  },
+  "finding": {
+    "schema": "contracts/findings.schema.json",
+    "fields": [
+      {
+        "name": "id",
+        "example": "F-01"
+      },
+      {
+        "name": "severity",
+        "enum": [
+          "critical",
+          "high",
+          "medium",
+          "low"
+        ]
+      },
+      {
+        "name": "requirement",
+        "example": "R-03"
+      },
+      {
+        "name": "evidence",
+        "example": "path/to/file.ts:42 or command output reference"
+      },
+      {
+        "name": "observed",
+        "example": "what is actually there"
+      },
+      {
+        "name": "expected",
+        "example": "what the requirement/plan requires"
+      },
+      {
+        "name": "requiredChange",
+        "example": "concrete change that resolves it"
+      }
+    ]
+  },
+  "evaluationPayload": {
+    "schema": "contracts/evaluation.schema.json",
+    "field": "evaluation (top-level object in 03-plan-review.json and 05-implementation-review.json)",
+    "fields": [
+      "evaluator.role",
+      "verdict",
+      "planHash",
+      "coverage[]",
+      "priorFindings[]",
+      "watchIrregularities[]",
+      "counts"
+    ],
+    "rules": [
+      "The embedded evaluation.verdict must equal the output JSON top-level verdict.",
+      "A verdict that contradicts the rule (e.g. APPROVED with a critical/high finding, a missing/partial requirement, or a not_addressed prior finding) is invalid.",
+      "counts must match the coverage and findings rows; a missing or contradictory evaluation object is invalid."
+    ]
+  },
+  "validationOrder": [
+    "Worker exits 0 and wrote its stage output JSON (runs/<run-id>/NN-*.json). The watcher sidecar (alongside stages 4 and 6) exits 0 and wrote 04-watch.json / 06-watch.json.",
+    "runner/guardrails.mjs validates the output JSON against the contract schema (contracts/NN-*.json \"schema\", including $refs to evaluation.schema.json and findings.schema.json) and runs the contract checks (R-xx coverage, F-xx and W-xx dispositions, plan hashes, exact counts, findings mentions).",
+    "runner/verdict.mjs validates the top-level verdict envelope (stage, runId, skill, allowed verdict, note, findings), enforces the blocking-finding rule on positive verdicts (stages 3, 5 and 7), and validates the embedded evaluation payload (verdict agreement, counts, coverage, prior findings, watch irregularities).",
+    "A rejected output JSON or watch report is re-dispatched up to workerRetries with the rejection list appended to the next prompt as a \"Previous attempt rejected ? auto-repair\" section.",
+    "Findings are copied to stage-<N>.findings.json and passed to pipeline.mjs verdict --findings (stored in runs.db).",
+    "scripts/pipeline.mjs enforces the edges, the plan-rework attempt cap (MAX_ATTEMPTS = 5), the implementation repair-cycle cap (MAX_REPAIR_ATTEMPTS = 5), the artifact sha256 on stage events, the watch/blind telemetry tables, and records approved_by / plan_hash on stage-3 APPROVED.",
+    "Stage 7 PASS is the only path to done."
+  ]
+}

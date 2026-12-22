@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/watchtower.json",
+  "contract": 7,
+  "id": "watchtower",
+  "title": "Implementation watch (sidecar watch report)",
+  "kind": "sidecar",
+  "numbered": false,
+  "readOnly": true,
+  "gate": false,
+  "skill": "watchtower",
+  "role": "watcher",
+  "writer": "Watcher (watchtower role, read-only sidecar alongside the builder)",
+  "status": "DONE",
+  "statusRule": "DONE = observation only; no gate and no approval. The watcher never approves, passes or fails work.",
+  "verdicts": [],
+  "verdictRule": "No verdict — the watcher never approves or rejects work and never advances pipeline state.",
+  "description": "The watcher is an independent, read-only observer sidecar. It is not a numbered stage and not part of the builder: it runs as its own process CONCURRENTLY alongside the builder while the builder implements the approved plan (stage 4, implementation watch sidecar) and while it fixes evaluation findings (stage 6, remediation watch sidecar). It never edits source files, commits, tests, other artifacts or verdicts; its only writes are its watch reports (04-watch.json, 06-watch.json). Its reports feed the next evaluation (stage 5) and verification (stage 7).",
+  "watches": [
+    {
+      "stage": 4,
+      "label": "implementation",
+      "lane": "implementation watch sidecar",
+      "report": "04-watch.json",
+      "builderArtifact": "04-implementation.json"
+    },
+    {
+      "stage": 6,
+      "label": "remediation",
+      "lane": "remediation watch sidecar",
+      "report": "06-watch.json",
+      "builderArtifact": "06-findings.json"
+    }
+  ],
+  "rules": [
+    "Separate process, read-only: the watcher runs alongside the builder; it never edits implementation files, commits, tests, prompts, verdicts or other run artifacts. Its only writes are its watch reports.",
+    "Live observation: it polls the builder worker log and the repo while the builder works, records observations as they happen, and finalizes the report when the builder stage completes.",
+    "Evidence only: every observation names a path, diff hunk, commit, command or output line actually seen. Recognition is not resolution: an irregularity stays open until the evaluator or verifier proves it resolved with evidence.",
+    "No verdict on the work: the watcher never approves, passes or fails the implementation and never marks acceptance criteria checked. Its report status is DONE = observation only; there is no gate or approval.",
+    "Scope: at the implementation watch sidecar (alongside stage 4) compare the implementation against the approved plan (02-plan.json, 04-implementation.json, the builder worker log and the repo diff); at the remediation watch sidecar (alongside stage 6) compare the fixes against the open findings and 06-findings.json. Look for drift, stalls, scope creep, unverified claims and unsafe moves; do not rewrite the plan or re-review style.",
+    "Continuity: at the remediation watch sidecar, carry forward any unresolved irregularities from 04-watch.json using their W-xx IDs.",
+    "The implementation evaluator (stage 5) must disposition every open irregularity W-xx from the watch reports (resolved with evidence, or carried into a finding) before PASS; the verifier (stage 7) checks that no irregularity from either watch report is left unresolved.",
+    "IDs stay stable: W-xx IDs are never renumbered or reused."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["runId", "watchStage", "label", "watcher", "date", "status", "readOnly", "builderArtifact", "evidenceInspected", "whatChanged", "planProgress", "irregularities", "unverifiedClaims", "handoff"],
+    "additionalProperties": false,
+    "properties": {
+      "runId": { "type": "string", "minLength": 1 },
+      "watchStage": { "type": "integer", "enum": [4, 6] },
+      "label": { "type": "string", "enum": ["implementation", "remediation"] },
+      "watcher": { "type": "string", "minLength": 1, "description": "watcher role label (no model/profile/harness names)" },
+      "date": { "type": "string", "minLength": 1 },
+      "status": { "type": "string", "const": "DONE", "description": "DONE = observation only; no gate or approval" },
+      "readOnly": { "type": "boolean", "const": true },
+      "planHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "optional sha256 of 02-plan.json reviewed" },
+      "builderArtifact": { "type": "string", "enum": ["04-implementation.json", "06-findings.json"] },
+      "evidenceInspected": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+      "whatChanged": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["file", "change", "inPlan", "evidence"],
+          "properties": {
+            "file": { "type": "string", "minLength": 1 },
+            "change": { "type": "string", "minLength": 1 },
+            "inPlan": { "type": "boolean" },
+            "evidence": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "planProgress": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["planStep", "expected", "observedEvidence", "status"],
+          "properties": {
+            "planStep": { "type": "string", "minLength": 1 },
+            "expected": { "type": "string", "minLength": 1 },
+            "observedEvidence": { "type": "string", "minLength": 1 },
+            "status": { "type": "string", "enum": ["done", "partial", "missing", "drift"] }
+          }
+        }
+      },
+      "irregularities": {
+        "type": "array",
+        "description": "Append-only ledger; write an empty array when none observed — never invent an irregularity.",
+        "items": {
+          "type": "object",
+          "required": ["id", "category", "observation", "evidence", "whyItMatters", "suggestedCheck"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^W-[0-9]+$" },
+            "category": { "type": "string", "enum": ["drift", "stall", "scope_creep", "unverified_claim", "unsafe_move"] },
+            "observation": { "type": "string", "minLength": 1 },
+            "evidence": { "type": "string", "minLength": 1 },
+            "whyItMatters": { "type": "string", "minLength": 1 },
+            "suggestedCheck": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "unverifiedClaims": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["claim", "evidencePresent", "mustRun"],
+          "properties": {
+            "claim": { "type": "string", "minLength": 1 },
+            "evidencePresent": { "type": "boolean" },
+            "mustRun": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "handoff": {
+        "type": "object",
+        "required": ["openIrregularities", "independentChecks"],
+        "properties": {
+          "openIrregularities": { "type": "array", "items": { "type": "string", "pattern": "^W-[0-9]+$" } },
+          "independentChecks": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  },
+  "checks": [
+    { "type": "watchSidecar", "status": "DONE", "message": "watch report must carry status DONE (observation only) and no verdict" }
+  ],
+  "example": {
+    "runId": "example-run",
+    "watchStage": 4,
+    "label": "implementation",
+    "watcher": "watcher",
+    "date": "2026-12-22",
+    "status": "DONE",
+    "readOnly": true,
+    "builderArtifact": "04-implementation.json",
+    "evidenceInspected": ["git status / diff", "builder worker log"],
+    "whatChanged": [{ "file": "path", "change": "added / modified, +n/-m", "inPlan": true, "evidence": "diff, git show <sha>" }],
+    "planProgress": [{ "planStep": "§4.1", "expected": "…", "observedEvidence": "path:line", "status": "done" }],
+    "irregularities": [
+      { "id": "W-01", "category": "drift", "observation": "…", "evidence": "…", "whyItMatters": "…", "suggestedCheck": "…" }
+    ],
+    "unverifiedClaims": [{ "claim": "…", "evidencePresent": false, "mustRun": "npm test" }],
+    "handoff": { "openIrregularities": ["W-01"], "independentChecks": ["…"] }
+  }
+}

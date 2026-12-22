@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/03-plan-review.json",
+  "contract": 4,
+  "id": "plan-evaluation",
+  "title": "Plan evaluation + approval",
+  "stage": 3,
+  "label": "Plan review",
+  "skill": "evaluating-plan-before-implementation",
+  "role": "evaluator",
+  "writer": "Evaluator (evaluator role, stage 3 plan evaluation + approval)",
+  "artifact": "03-plan-review.json",
+  "output": "runs/<run-id>/03-plan-review.json",
+  "verdicts": ["APPROVED", "REWORK"],
+  "verdictRule": "APPROVED only if every R-xx is covered (or justified exclusion), every prior finding is addressed, zero critical/high findings are open, and the plan names verifiable checks; otherwise REWORK. APPROVED records the plan approval (approved_by: plan-approver + sha256 of 02-plan.json).",
+  "positiveVerdict": "APPROVED",
+  "negativeVerdict": "REWORK",
+  "evaluationPayload": true,
+  "evaluatorRole": "plan-evaluator-approver",
+  "inputs": [
+    "01-requirements.json",
+    "02-plan.json",
+    "prior findings from earlier stage-3 REWORK loops"
+  ],
+  "rules": [
+    "The evaluator is an independent agent: it never authored the plan or the implementation and sees only the run artifacts and repo evidence.",
+    "Stage 3 APPROVED only if: every R-xx is covered (or justified exclusion), every prior finding is addressed, zero critical/high findings are open, and the plan names verifiable checks. Otherwise REWORK.",
+    "REWORK requires at least one finding with id, severity, requirement, evidence, observed, expected and requiredChange (findings.schema.json).",
+    "A worker cannot change a verdict to a softer one; the runner re-validates the output JSON and rejects an APPROVED verdict that violates the rule.",
+    "The evaluation object inside this output JSON follows contracts/evaluation.schema.json; findings follow contracts/findings.schema.json; verdict, note and findings are the top-level envelope fields and the evaluation verdict must agree with the top-level verdict.",
+    "The APPROVED approval record carries the approved plan hash sha256(02-plan.json); any material change to the plan invalidates the approval.",
+    "No style blocking: naming, formatting and layout preferences without a functional or technical consequence never cause a failed verdict."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["stage", "runId", "skill", "verdict", "note", "findings", "date", "inputsReviewed", "ruleApplied", "checksPerformed", "observations", "evaluation"],
+    "properties": {
+      "stage": { "type": "integer", "const": 3 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "const": "evaluating-plan-before-implementation" },
+      "verdict": { "type": "string", "enum": ["APPROVED", "REWORK"] },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "$ref": "findings.schema.json" } },
+      "date": { "type": "string", "minLength": 1 },
+      "inputsReviewed": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+      "ruleApplied": { "type": "string", "minLength": 1, "description": "the mechanical rule applied to reach the verdict" },
+      "checksPerformed": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["check", "passed"],
+          "properties": {
+            "check": { "type": "string", "minLength": 1 },
+            "passed": { "type": "boolean" }
+          }
+        }
+      },
+      "observations": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "style/naming/layout notes only; never affect the verdict" },
+      "evaluation": { "$ref": "evaluation.schema.json" },
+      "approval": {
+        "type": "object",
+        "required": ["planHash", "approvedBy", "scope"],
+        "properties": {
+          "planHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "approvedBy": { "type": "string", "const": "plan-approver" },
+          "scope": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "checks": [
+    { "type": "coverRequirements", "field": "evaluation.coverage", "key": "requirement", "message": "coverage matrix is missing {id}" },
+    { "type": "dispositionOpenFindings", "field": "evaluation.priorFindings", "key": "id", "dispositions": ["addressed", "not_addressed"], "missingMessage": "report does not disposition prior finding {ref} (\"Prior findings disposition\")", "invalidMessage": "prior finding {ref} needs a disposition (addressed / not_addressed) with evidence" },
+    { "type": "planHashMatches", "field": "evaluation.planHash" },
+    { "type": "approvalPlanHash", "onlyVerdict": "APPROVED" }
+  ],
+  "example": {
+    "stage": 3,
+    "runId": "example-run",
+    "skill": "evaluating-plan-before-implementation",
+    "verdict": "APPROVED",
+    "note": "Requirements covered, prior findings resolved; approved for execution",
+    "findings": [],
+    "date": "2026-12-22",
+    "inputsReviewed": ["01-requirements.json rev 1", "02-plan.json rev 1"],
+    "ruleApplied": "0 critical/high findings and all R rows covered → APPROVED",
+    "checksPerformed": [
+      { "check": "Every requirement has a coverage row", "passed": true },
+      { "check": "Every prior finding has a disposition with evidence", "passed": true },
+      { "check": "No blocking findings open", "passed": true },
+      { "check": "Style/naming preferences excluded from the decision", "passed": true }
+    ],
+    "observations": [],
+    "evaluation": {
+      "evaluator": { "role": "plan-evaluator-approver" },
+      "verdict": "APPROVED",
+      "planHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "coverage": [{ "requirement": "R-01", "status": "covered", "evidence": "02-plan.json §4.1", "notes": "" }],
+      "priorFindings": [{ "id": "F-01", "disposition": "addressed", "evidence": "02-plan.json §7" }],
+      "watchIrregularities": [],
+      "counts": { "requirements": 1, "covered": 1, "missing": 0, "critical": 0, "high": 0, "medium": 0, "low": 0 }
+    },
+    "approval": {
+      "planHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "approvedBy": "plan-approver",
+      "scope": "none"
+    }
+  }
+}

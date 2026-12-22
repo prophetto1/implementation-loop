@@ -1,0 +1,171 @@
+{
+  "title": "Implementation Loop - Contracts",
+  "description": "Every stage of the loop hands off through a JSON contract: the stage output is one JSON document whose shape is defined by its contract schema (required fields, enums, ID patterns, evidence rules) and whose top-level verdict envelope carries the verdict, note and findings. The runner reads these JSON contracts and schemas directly (run-layout, dispatch, verdict, guardrails, pipeline), so the JSON is the single source of truth. A triggered post-run blind review audits the finished implementation from the code alone.",
+  "contracts": [
+    {
+      "contract": 1,
+      "id": "run-input",
+      "title": "Run input",
+      "file": "contracts/00-run-input.json",
+      "writer": "Optional pre-run input (owner / Requirements Analyst); validated by the runner when present",
+      "artifact": "00-run-brief.json",
+      "verdictRule": "? (inputs gathered, sources listed)"
+    },
+    {
+      "contract": 2,
+      "id": "requirements",
+      "title": "Requirements",
+      "file": "contracts/01-requirements.json",
+      "writer": "Requirements Analyst (stage 1)",
+      "artifact": "01-requirements.json",
+      "verdictRule": "DONE ? readiness gate passed"
+    },
+    {
+      "contract": 3,
+      "id": "plan",
+      "title": "Plan",
+      "file": "contracts/02-plan.json",
+      "writer": "Planner (stage 2)",
+      "artifact": "02-plan.json",
+      "verdictRule": "DONE ? coverage map + dispositions complete"
+    },
+    {
+      "contract": 4,
+      "id": "plan-evaluation",
+      "title": "Evaluation + approval",
+      "file": "contracts/03-plan-review.json",
+      "writer": "Evaluator (stage 3)",
+      "artifact": "03-plan-review.json",
+      "verdictRule": "APPROVED / REWORK ? by rule, not by feel"
+    },
+    {
+      "contract": 5,
+      "id": "implementation",
+      "title": "Implementation + remediation",
+      "file": "contracts/04-implementation.json",
+      "writer": "Builder (stage 4)",
+      "artifact": "04-implementation.json",
+      "verdictRule": "DONE ? evidence complete"
+    },
+    {
+      "contract": 7,
+      "id": "watchtower",
+      "title": "Implementation watch",
+      "file": "contracts/watchtower.json",
+      "writer": "Watcher (read-only sidecar alongside stages 4 and 6)",
+      "artifact": "04-watch.json, 06-watch.json",
+      "verdictRule": "none ? read-only observation; status DONE, no gate or approval"
+    },
+    {
+      "contract": 4,
+      "id": "implementation-evaluation",
+      "title": "Evaluation + approval",
+      "file": "contracts/05-implementation-review.json",
+      "writer": "Evaluator (stage 5)",
+      "artifact": "05-implementation-review.json",
+      "verdictRule": "PASS / FINDINGS ? by rule, not by feel"
+    },
+    {
+      "contract": 5,
+      "id": "remediation",
+      "title": "Implementation + remediation",
+      "file": "contracts/06-findings.json",
+      "writer": "Fixer (stage 6)",
+      "artifact": "06-findings.json",
+      "verdictRule": "DONE ? evidence + finding dispositions complete"
+    },
+    {
+      "contract": 6,
+      "id": "verification",
+      "title": "Verification",
+      "file": "contracts/07-verification.json",
+      "writer": "Verifier (stage 7)",
+      "artifact": "07-verification.json",
+      "verdictRule": "PASS / FAIL ? claims backed by exact counts"
+    },
+    {
+      "contract": 8,
+      "id": "machine",
+      "title": "Machine contract",
+      "file": "contracts/machine.json",
+      "writer": "Every stage worker (the watcher writes no verdict)",
+      "artifact": "stage output JSON envelope (verdict + note + findings + stage payload)",
+      "verdictRule": "JSON Schema: contract schema, evaluation.schema.json, findings.schema.json"
+    },
+    {
+      "contract": 9,
+      "id": "blind-review",
+      "title": "Blind implementation review (triggered post-run audit)",
+      "file": "contracts/blind-review.json",
+      "writer": "Blind reviewer (cold, plan-agnostic post-run audit)",
+      "artifact": "08-blind-review.json",
+      "verdictRule": "none - post-run audit; no verdict, no gate, no pipeline advance"
+    },
+    {
+      "contract": 10,
+      "id": "evaluation-schema",
+      "title": "Evaluation payload schema",
+      "file": "contracts/evaluation.schema.json",
+      "writer": "Embedded in the stage 3 and stage 5 output JSON (top-level \"evaluation\" object)",
+      "artifact": "embedded evaluation object in 03-plan-review.json / 05-implementation-review.json",
+      "verdictRule": "JSON Schema: evaluation.verdict, planHash, coverage[], priorFindings[], watchIrregularities[], counts"
+    },
+    {
+      "contract": 11,
+      "id": "findings-schema",
+      "title": "Finding schema",
+      "file": "contracts/findings.schema.json",
+      "writer": "Every stage worker (top-level \"findings\" array)",
+      "artifact": "stage output JSON \"findings\" array",
+      "verdictRule": "JSON Schema: finding id, severity, requirement, evidence, observed, expected, requiredChange (summary optional)"
+    }
+  ],
+  "stageContracts": {
+    "1": "contracts/01-requirements.json",
+    "2": "contracts/02-plan.json",
+    "3": "contracts/03-plan-review.json",
+    "4": "contracts/04-implementation.json",
+    "5": "contracts/05-implementation-review.json",
+    "6": "contracts/06-findings.json",
+    "7": "contracts/07-verification.json"
+  },
+  "observerContract": "contracts/watchtower.json",
+  "runFiles": {
+    "00-run-brief.json": "optional run input brief (stage 1)",
+    "01-requirements.json": "stage 1 requirements + verdict envelope",
+    "02-plan.json": "stage 2 plan + verdict envelope",
+    "03-plan-review.json": "stage 3 plan evaluation + approval + embedded evaluation payload",
+    "04-implementation.json": "stage 4 implementation report + verdict envelope",
+    "04-watch.json": "implementation watch report (read-only sidecar alongside stage 4; status DONE, no verdict)",
+    "05-implementation-review.json": "stage 5 implementation evaluation + embedded evaluation payload",
+    "06-findings.json": "stage 6 findings remediation + verdict envelope",
+    "06-watch.json": "remediation watch report (read-only sidecar alongside stage 6; status DONE, no verdict)",
+    "07-verification.json": "stage 7 verification / completion report + verdict envelope",
+    "approved-plan-handoff.json": "approved plan handoff written after stage 3 APPROVED; delivered to the builder and watchtower (02-plan.json path + sha256 hash)",
+    "stage-<N>.prompt.md": "stage prompt (worker instructions, not an output)",
+    "stage-<N>.watch.prompt.md": "watcher prompt (sidecar alongside stages 4 and 6; not an output)",
+    "stage-<N>.findings.json": "runner copy of findings passed to pipeline.mjs --findings",
+    "stage-<N>.builder.done": "builder-done sentinel the watcher sidecar waits on (stages 4 and 6)",
+    "blind-review.prompt.md": "blind reviewer prompt (post-run audit; written when the blind review is triggered)",
+    "08-blind-review.json": "triggered blind implementation review (post-run audit; only when triggered by evaluation results or the periodic cadence)",
+    "messages/room.ndjson": "in-run message room log (members talk via runner/message.mjs)",
+    "notifications.log": "runner gate / transition notifications (one JSON object per line)"
+  },
+  "runFolder": "runs/<run-id>/ (or under --runs-root when overridden), relative to the plugin root content/plugins/implementation-loop/",
+  "commonRules": [
+    "Evidence or it did not happen: every claim cites a file path + line/section, a command + captured output, or an owner/artifact quote.",
+    "Objective rule first: each verdict has a mechanical rule; a worker cannot pick a softer verdict when the rule requires a failed one.",
+    "IDs stay stable: R-xx, D-xx, Q-xx, N-xx, F-xx, W-xx are never renumbered or reused; later stages reference them exactly.",
+    "Prior findings never vanish: every finding from stage 3, 5 or 7 must be dispositioned by ID in the next plan/remediation, with evidence. Every watch irregularity W-xx must be dispositioned by the implementation evaluator (stage 5) and checked by the verifier (stage 7).",
+    "Fresh context, independent role: the watcher, evaluator and verifier read artifacts and the repo only; the builder session does not evaluate its own work, and the watcher never edits the implementation.",
+    "No style blocking: naming, formatting and layout preferences without a functional or technical consequence never cause a failed verdict.",
+    "The watcher is not a numbered stage: it runs as a read-only sidecar process alongside the builder at stages 4 and 6 and writes 04-watch.json / 06-watch.json for stages 5 and 7.",
+    "No Markdown in the contract/output layer: stage outputs are JSON documents conforming to their contract schemas; verdict, evaluation payload and findings live in the output JSON (no separate verdict or evaluation files). Skills remain Markdown."
+  ],
+  "validation": {
+    "schema": "runner/schema.mjs validates every stage output and watch report JSON against the schema declared in its contract JSON (required fields, enums, ID patterns, evidence rules, $ref to evaluation.schema.json and findings.schema.json).",
+    "verdict": "runner/verdict.mjs validates the top-level verdict envelope of the output JSON (stage/runId/skill/verdict/note/findings), enforces the blocking-finding rule on positive verdicts (stages 3, 5 and 7) and validates the embedded evaluation payload (verdict agreement, counts, coverage, prior findings, watch irregularities).",
+    "guardrails": "runner/guardrails.mjs runs the checks declared in the stage contract JSON against the parsed output JSON (requirements table, R-xx coverage, F-xx/W-xx dispositions, plan hashes, exact counts, watched findings) and validates the watcher report against contracts/watchtower.json. Failed validation re-dispatches with the error list in the repair prompt.",
+    "final": "07-verification.json is what the Verifier signs; pipeline.mjs only reaches done on stage 7 PASS."
+  }
+}

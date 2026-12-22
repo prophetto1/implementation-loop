@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/findings.schema.json",
+  "title": "Implementation Loop finding",
+  "type": "object",
+  "required": ["id", "severity", "requirement", "evidence", "observed", "expected", "requiredChange"],
+  "additionalProperties": false,
+  "properties": {
+    "id": { "type": "string", "pattern": "^F-[0-9]+[A-Za-z0-9-]*$" },
+    "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+    "requirement": { "type": "string", "minLength": 1, "description": "R-xx / D-xx / plan section id this finding is traced to" },
+    "evidence": { "type": "string", "minLength": 1, "description": "file:line, command output, or quote showing the issue" },
+    "observed": { "type": "string", "minLength": 1 },
+    "expected": { "type": "string", "minLength": 1 },
+    "requiredChange": { "type": "string", "minLength": 1 },
+    "summary": { "type": "string", "minLength": 1, "description": "optional one-line alias; observed/requiredChange carry the rule fields" }
+  }
+}

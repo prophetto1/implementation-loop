@@ -1,0 +1,453 @@
+{
+  "name": "implementation-loop",
+  "title": "Implementation Loop",
+  "version": "0.11.0",
+  "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
+  "highlights": [
+    {
+      "label": "Builder",
+      "text": "One continuous session owns requirements, planning, building and fixing (stages 1, 2, 4, 6)."
+    },
+    {
+      "label": "Reviewers",
+      "text": "An independent evaluator approves the plan and reviews the implementation by rule; a verifier signs off only on re-run evidence (stages 3, 5, 7)."
+    },
+    {
+      "label": "Watchtower",
+      "text": "A read-only sidecar watches the builder during implementation and fixing, recording drift, stalls, scope creep and unverified claims (stages 4 and 6)."
+    },
+    {
+      "label": "Contracts",
+      "text": "Every stage writes a JSON artifact with a verdict envelope, validated against its JSON Schema and artifact guardrails."
+    },
+    {
+      "label": "Orchestrator",
+      "text": "Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation — it loads no skill and reads no prompt file."
+    },
+    {
+      "label": "Skills & audit",
+      "text": "Portable SKILL.md skills; after iffy runs (REWORK, FINDINGS, FAIL, findings or watch irregularities) a cold plan-agnostic blind reviewer audits the finished implementation from the code alone."
+    }
+  ],
+  "runner": "runner/runner.mjs",
+  "contracts": [
+    "verdict.schema.json",
+    "contracts/index.json",
+    "contracts/00-run-input.json",
+    "contracts/01-requirements.json",
+    "contracts/02-plan.json",
+    "contracts/03-plan-review.json",
+    "contracts/04-implementation.json",
+    "contracts/05-implementation-review.json",
+    "contracts/06-findings.json",
+    "contracts/07-verification.json",
+    "contracts/watchtower.json",
+    "contracts/blind-review.json",
+    "contracts/machine.json",
+    "contracts/findings.schema.json",
+    "contracts/evaluation.schema.json"
+  ],
+  "skills": [
+    "organizing-and-writing-requirements",
+    "investigating-and-writing-plan",
+    "evaluating-plan-before-implementation",
+    "executing-approved-plans",
+    "evaluating-implemented-plan",
+    "addressing-evaluation-findings",
+    "verification-before-completion",
+    "watchtower",
+    "blind-implementation-review"
+  ],
+  "scripts": [
+    "scripts/pipeline.mjs",
+    "scripts/pipeline-db.mjs",
+    "runner/runner.mjs",
+    "runner/runner.config.json",
+    "runner/state.mjs",
+    "runner/dispatch.mjs",
+    "runner/contracts.mjs",
+    "runner/schema.mjs",
+    "runner/verdict.mjs",
+    "runner/guardrails.mjs",
+    "runner/gates.mjs",
+    "runner/run-layout.mjs",
+    "runner/harnesses/fake.mjs",
+    "runner/harnesses/command.mjs",
+    "runner/harnesses/launcher.mjs",
+    "runner/message.mjs",
+    "runner/room.mjs"
+  ],
+  "hooks": [
+    "hooks/on-stage.mjs"
+  ],
+  "storage": {
+    "engine": "sqlite",
+    "file": "runs.db",
+    "schema": "storage/schema.sql"
+  },
+  "pipeline": {
+    "agents": {
+      "builder": {
+        "session": "one continuous session",
+        "stages": [
+          1,
+          2,
+          4,
+          6
+        ]
+      },
+      "watcher": {
+        "session": "read-only sidecar alongside the builder",
+        "skill": "watchtower",
+        "watches": [
+          4,
+          6
+        ]
+      },
+      "evaluator": {
+        "session": "one session",
+        "stages": [
+          3,
+          5
+        ]
+      },
+      "verifier": {
+        "session": "one session",
+        "stages": [
+          7
+        ]
+      }
+    },
+    "watchtower": {
+      "skill": "watchtower",
+      "role": "watcher",
+      "contract": "contracts/watchtower.json",
+      "process": "read-only sidecar alongside the builder",
+      "watches": [
+        4,
+        6
+      ],
+      "outputs": [
+        "runs/<run-id>/04-watch.json",
+        "runs/<run-id>/06-watch.json"
+      ]
+    },
+    "machineContracts": [
+      "verdict.schema.json",
+      "contracts/evaluation.schema.json",
+      "contracts/findings.schema.json"
+    ],
+    "stages": [
+      {
+        "stage": 1,
+        "label": "Requirements",
+        "skill": "organizing-and-writing-requirements",
+        "output": "01-requirements.json",
+        "role": "builder",
+        "contracts": [
+          {
+            "file": "contracts/01-requirements.json",
+            "title": "Requirements"
+          },
+          {
+            "file": "contracts/00-run-input.json",
+            "title": "Run input"
+          }
+        ]
+      },
+      {
+        "stage": 2,
+        "label": "Plan",
+        "skill": "investigating-and-writing-plan",
+        "output": "02-plan.json",
+        "role": "builder",
+        "contracts": [
+          {
+            "file": "contracts/02-plan.json",
+            "title": "Plan"
+          }
+        ]
+      },
+      {
+        "stage": 3,
+        "label": "Plan review",
+        "skill": "evaluating-plan-before-implementation",
+        "output": "03-plan-review.json",
+        "role": "evaluator",
+        "verdicts": [
+          "APPROVED",
+          "REWORK"
+        ],
+        "contracts": [
+          {
+            "file": "contracts/03-plan-review.json",
+            "title": "Evaluation + approval"
+          }
+        ]
+      },
+      {
+        "stage": 4,
+        "label": "Implementation",
+        "skill": "executing-approved-plans",
+        "output": "04-implementation.json",
+        "role": "builder",
+        "contracts": [
+          {
+            "file": "contracts/04-implementation.json",
+            "title": "Implementation + remediation"
+          }
+        ],
+        "watchedBy": "watcher",
+        "watchOutput": "04-watch.json",
+        "watchContract": "contracts/watchtower.json"
+      },
+      {
+        "stage": 5,
+        "label": "Impl. review",
+        "skill": "evaluating-implemented-plan",
+        "output": "05-implementation-review.json",
+        "role": "evaluator",
+        "verdicts": [
+          "PASS",
+          "FINDINGS"
+        ],
+        "contracts": [
+          {
+            "file": "contracts/05-implementation-review.json",
+            "title": "Evaluation + approval"
+          }
+        ]
+      },
+      {
+        "stage": 6,
+        "label": "Fix findings",
+        "skill": "addressing-evaluation-findings",
+        "output": "06-findings.json",
+        "role": "builder",
+        "contracts": [
+          {
+            "file": "contracts/06-findings.json",
+            "title": "Implementation + remediation"
+          }
+        ],
+        "watchedBy": "watcher",
+        "watchOutput": "06-watch.json",
+        "watchContract": "contracts/watchtower.json"
+      },
+      {
+        "stage": 7,
+        "label": "Verification",
+        "skill": "verification-before-completion",
+        "output": "07-verification.json",
+        "role": "verifier",
+        "verdicts": [
+          "PASS",
+          "FAIL"
+        ],
+        "contracts": [
+          {
+            "file": "contracts/07-verification.json",
+            "title": "Verification"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "from": 1,
+        "to": 2
+      },
+      {
+        "from": 2,
+        "to": 3
+      },
+      {
+        "from": 3,
+        "on": "REWORK",
+        "to": 2
+      },
+      {
+        "from": 3,
+        "on": "APPROVED",
+        "to": 4
+      },
+      {
+        "from": 4,
+        "to": 5
+      },
+      {
+        "from": 5,
+        "on": "FINDINGS",
+        "to": 6
+      },
+      {
+        "from": 5,
+        "on": "PASS",
+        "to": 7
+      },
+      {
+        "from": 6,
+        "to": 5
+      },
+      {
+        "from": 7,
+        "on": "FAIL",
+        "to": 6
+      },
+      {
+        "from": 7,
+        "on": "PASS",
+        "to": "done"
+      }
+    ],
+    "blindReview": {
+      "skill": "blind-implementation-review",
+      "role": "blind-reviewer",
+      "trigger": {
+        "iffy": true,
+        "periodicEvery": 5
+      },
+      "output": "runs/<run-id>/08-blind-review.json"
+    },
+    "sessions": {
+      "summary": "Can be operated with 3 to 7 unique sessions; 3 to 4 sessions, lumping roles by function, is recommended.",
+      "range": [
+        3,
+        7
+      ],
+      "recommended": [
+        3,
+        4
+      ],
+      "modes": [
+        {
+          "sessions": 7,
+          "label": "One session per stage",
+          "roles": [
+            "1 Requirements",
+            "2 Plan",
+            "3 Plan review + approval",
+            "4 Implementation",
+            "5 Implementation review",
+            "6 Fix findings",
+            "7 Verification"
+          ],
+          "note": "Maximum isolation: every stage starts cold in its own session."
+        },
+        {
+          "sessions": 4,
+          "label": "Lumped by function",
+          "recommended": true,
+          "roles": [
+            "builder (1, 2, 4, 6)",
+            "watchtower sidecar (4, 6)",
+            "evaluator (3, 5)",
+            "verifier (7)"
+          ],
+          "note": "One continuous builder session, the read-only watchtower sidecar, one evaluator session and one verifier session — the default."
+        },
+        {
+          "sessions": 3,
+          "label": "Review + verification lumped",
+          "recommended": true,
+          "roles": [
+            "builder (1, 2, 4, 6)",
+            "watchtower sidecar (4, 6)",
+            "evaluator + verifier (3, 5, 7)"
+          ],
+          "note": "The builder and watchtower stay separate; evaluation and verification share one independent review session."
+        }
+      ]
+    },
+    "room": {
+      "tool": "runner/message.mjs",
+      "log": "runs/<run-id>/messages/room.ndjson",
+      "members": [
+        "builder",
+        "watcher",
+        "evaluator",
+        "verifier"
+      ],
+      "note": "In-run message room for members: they talk via runner/message.mjs (send / inbox / list), and the runner relays the room into stage prompts. Coordination only; JSON contracts and pipeline.mjs stay authoritative."
+    }
+  },
+  "rolesDoc": "roles.md",
+  "roles": [
+    {
+      "role": "requirements-analyst",
+      "title": "Requirements Analyst",
+      "stage": 1,
+      "skill": "organizing-and-writing-requirements",
+      "agent": "builder"
+    },
+    {
+      "role": "planner",
+      "title": "Planner",
+      "stage": 2,
+      "skill": "investigating-and-writing-plan",
+      "agent": "builder"
+    },
+    {
+      "role": "plan-evaluator-approver",
+      "title": "Plan Evaluator + Approver",
+      "stage": 3,
+      "skill": "evaluating-plan-before-implementation",
+      "agent": "evaluator"
+    },
+    {
+      "role": "builder",
+      "title": "Builder",
+      "stage": 4,
+      "skill": "executing-approved-plans",
+      "agent": "builder"
+    },
+    {
+      "role": "watcher",
+      "title": "Watchtower sidecar",
+      "stage": "4, 6 (sidecar)",
+      "skill": "watchtower",
+      "agent": "watcher"
+    },
+    {
+      "role": "implementation-evaluator",
+      "title": "Implementation Evaluator",
+      "stage": 5,
+      "skill": "evaluating-implemented-plan",
+      "agent": "evaluator"
+    },
+    {
+      "role": "fixer",
+      "title": "Fixer",
+      "stage": 6,
+      "skill": "addressing-evaluation-findings",
+      "agent": "builder"
+    },
+    {
+      "role": "verifier",
+      "title": "Verifier",
+      "stage": 7,
+      "skill": "verification-before-completion",
+      "agent": "verifier"
+    },
+    {
+      "role": "blind-reviewer",
+      "title": "Blind reviewer (post-run audit)",
+      "stage": "post-run audit",
+      "skill": "blind-implementation-review",
+      "agent": "blind-reviewer"
+    }
+  ],
+  "references": [
+    "references/prior-art.md",
+    "SMOKE-TEST.md"
+  ],
+  "relatedSkills": [
+    "watchtower",
+    "initiating-a-new-task",
+    "starting-new-task-lite",
+    "taking-over-investigation-and-plan",
+    "writing-plans",
+    "executing-plans"
+  ],
+  "tagline": "A seven-stage delivery loop with a read-only watchtower sidecar and a deterministic orchestrator."
+}

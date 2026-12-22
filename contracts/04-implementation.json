@@ -1,0 +1,130 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/04-implementation.json",
+  "contract": 5,
+  "id": "implementation",
+  "title": "Implementation report",
+  "stage": 4,
+  "label": "Implementation",
+  "skill": "executing-approved-plans",
+  "role": "builder",
+  "writer": "Builder (builder role, stage 4)",
+  "artifact": "04-implementation.json",
+  "output": "runs/<run-id>/04-implementation.json",
+  "verdicts": ["DONE"],
+  "verdictRule": "DONE when the implementation report carries evidence and exact verification results.",
+  "inputs": [
+    "02-plan.json (approved plan hash)",
+    "01-requirements.json"
+  ],
+  "sidecar": {
+    "role": "watcher",
+    "skill": "watchtower",
+    "report": "04-watch.json",
+    "contract": "contracts/watchtower.json",
+    "description": "Read-only implementation watch sidecar runs alongside this stage; its report feeds stages 5 and 7. It is observation only (DONE), no gate or approval."
+  },
+  "rules": [
+    "Approved plan only: stage 4 starts from the approved plan's hash (approvedPlanHash); material scope changes must be declared in deviations and sent back through evaluation rather than slipped in.",
+    "Evidence: every requirement/plan item claims a file:line and/or a command output; test counts are exact (\"all tests pass\" is rejected).",
+    "No weakening tests: tests changed/removed in the implementation are listed with the reason; a valid test is never weakened to turn the suite green.",
+    "The builder does not self-approve implementation or verification; its verdict is always DONE and evaluation belongs to stages 3 and 5, verification to stage 7.",
+    "The implementation watch sidecar (04-watch.json) runs alongside this stage read-only; every builder claim needs evidence that survives that watch.",
+    "IDs stay stable: R-xx, F-xx and W-xx are never renumbered or reused; later stages reference them exactly."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["stage", "runId", "skill", "verdict", "note", "findings", "date", "approvedPlanHash", "commit", "branch", "summary", "filesChanged", "requirementEvidence", "verification", "deviations", "leftOpen"],
+    "properties": {
+      "stage": { "type": "integer", "const": 4 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "const": "executing-approved-plans" },
+      "verdict": { "type": "string", "enum": ["DONE"] },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "$ref": "findings.schema.json" } },
+      "date": { "type": "string", "minLength": 1 },
+      "approvedPlanHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "sha256 of the approved 02-plan.json" },
+      "commit": { "type": "string", "minLength": 1 },
+      "branch": { "type": "string", "minLength": 1 },
+      "summary": { "type": "string", "minLength": 1 },
+      "filesChanged": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["file", "change", "planSection"],
+          "properties": {
+            "file": { "type": "string", "minLength": 1 },
+            "change": { "type": "string", "minLength": 1 },
+            "planSection": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "requirementEvidence": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["requirement", "change", "evidence"],
+          "properties": {
+            "requirement": { "type": "string", "pattern": "^R-[0-9]+$" },
+            "change": { "type": "string", "minLength": 1 },
+            "evidence": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "verification": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["check", "command", "result"],
+          "properties": {
+            "check": { "type": "string", "minLength": 1 },
+            "command": { "type": "string", "minLength": 1 },
+            "result": { "type": "string", "minLength": 1, "description": "exact result, e.g. 29/29 passed or exit 0" }
+          }
+        }
+      },
+      "deviations": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["deviation", "reason", "impact"],
+          "properties": {
+            "deviation": { "type": "string", "minLength": 1 },
+            "reason": { "type": "string", "minLength": 1 },
+            "impact": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "leftOpen": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    }
+  },
+  "checks": [
+    { "type": "coverRequirements", "field": "requirementEvidence", "key": "requirement", "message": "implementation report has no evidence for {id} (\"Requirement / plan evidence\")" },
+    { "type": "approvedPlanHash", "field": "approvedPlanHash" },
+    { "type": "exactCounts", "field": "verification", "key": "result", "message": "builder verification needs exact results (e.g. 29/29 passed, exit 0)" }
+  ],
+  "example": {
+    "stage": 4,
+    "runId": "example-run",
+    "skill": "executing-approved-plans",
+    "verdict": "DONE",
+    "note": "Approved plan implemented; verification rerun",
+    "findings": [],
+    "date": "2026-12-22",
+    "approvedPlanHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "commit": "working-tree state",
+    "branch": "main",
+    "summary": "…",
+    "filesChanged": [{ "file": "path", "change": "…", "planSection": "§4.1" }],
+    "requirementEvidence": [{ "requirement": "R-01", "change": "…", "evidence": "path:line · test name" }],
+    "verification": [
+      { "check": "Tests", "command": "npm test", "result": "29/29 passed" },
+      { "check": "Typecheck / build", "command": "npm run build", "result": "exit 0" }
+    ],
+    "deviations": [],
+    "leftOpen": []
+  }
+}

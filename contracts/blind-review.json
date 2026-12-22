@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/blind-review.json",
+  "contract": 9,
+  "id": "blind-review",
+  "title": "Blind implementation review (triggered post-run audit)",
+  "kind": "post-run audit",
+  "numbered": false,
+  "readOnly": true,
+  "gate": false,
+  "skill": "blind-implementation-review",
+  "role": "blind-reviewer",
+  "writer": "Blind reviewer (cold, plan-agnostic; no plan, spec or requirements access)",
+  "output": "runs/<run-id>/08-blind-review.json",
+  "report": "08-blind-review.json",
+  "verdicts": [],
+  "verdictRule": "No verdict and no pipeline advance. The blind reviewer is a cold, plan-agnostic second opinion run after a completed run; its assessment is one of Solid | Functional but needs hardening | Incomplete | Needs rethinking and it never sees the plan or requirements.",
+  "description": "An independent, plan-agnostic review of the finished implementation, triggered automatically from evaluation results: after any run where the plan-driven reviews were iffy (REWORK/FINDINGS/FAIL, recorded findings or watch irregularities W-xx) and periodically every Nth completed run. The reviewer is cold: it must not read the plan, requirements, approval handoff or any stage artifact; it reconstructs what was built from the code, diff, commits and tests alone and forms its own engineering judgment. Read-only; its findings use BR-xx IDs. It complements the plan-driven evaluation rather than replacing it.",
+  "trigger": {
+    "mode": "evaluation-result trigger",
+    "iffy": [
+      "stage 3 REWORK, stage 5 FINDINGS or stage 7 FAIL recorded in the run events",
+      "one or more findings recorded in runs.db for the run",
+      "any watch irregularity W-xx in 04-watch.json or 06-watch.json"
+    ],
+    "periodic": "every Nth completed run (runner.config.json blindReviewEvery, default 5); the current run counts as completed"
+  },
+  "rules": [
+    "Cold and blind: do not read 01-requirements.json, 02-plan.json, 03-plan-review.json, 04-implementation.json, 05-implementation-review.json, 06-findings.json, 07-verification.json, 04-watch.json, 06-watch.json or approved-plan-handoff.json. No plan, no spec, no prior review context. The value depends on this independence.",
+    "Read-only: never edit code, tests, commits, artifacts or verdicts; the only write is 08-blind-review.json.",
+    "Start from the repo: git log, git diff, commit history and changed file layers; reconstruct what was built and form your own assessment independently.",
+    "Run the code where possible: tests, build, exercised flows; report what was actually run and observed.",
+    "Severity is impact-based: critical (data corruption, broken core, missing auth, broken migrations), significant (should be fixed; real risk), minor (worth noting with a demonstrated technical consequence); pure style preferences never lower the assessment.",
+    "Assessment: Solid | Functional but needs hardening | Incomplete | Needs rethinking.",
+    "IDs stay stable: BR-xx, never renumbered or reused.",
+    "No gate: this is a post-run audit. The run stays done; blocking findings are reported back for follow-up."
+  ],
+  "schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["runId", "audit", "triggeredBy", "date", "assessment", "summary", "findings", "functionalVerification", "observations"],
+    "properties": {
+      "runId": { "type": "string", "minLength": 1 },
+      "audit": { "type": "string", "const": "blind-implementation-review" },
+      "triggeredBy": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "type": "string", "enum": ["iffy", "periodic"] }
+      },
+      "date": { "type": "string", "minLength": 1 },
+      "assessment": {
+        "type": "string",
+        "enum": ["Solid", "Functional but needs hardening", "Incomplete", "Needs rethinking"]
+      },
+      "summary": { "type": "string", "minLength": 1 },
+      "findings": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "severity", "area", "evidence", "observation", "recommendation"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^BR-[0-9]+$" },
+            "severity": { "type": "string", "enum": ["critical", "significant", "minor"] },
+            "area": { "type": "string", "minLength": 1 },
+            "evidence": { "type": "string", "minLength": 1 },
+            "observation": { "type": "string", "minLength": 1 },
+            "recommendation": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "functionalVerification": { "type": "string", "minLength": 1 },
+      "observations": {
+        "type": "array",
+        "items": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "checks": [
+    {
+      "id": "unique-findings",
+      "type": "uniqueFindingIds",
+      "message": "blind review finding IDs (BR-xx) must be unique"
+    }
+  ]
+}

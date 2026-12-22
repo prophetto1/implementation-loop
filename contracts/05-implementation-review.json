@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/05-implementation-review.json",
+  "contract": 4,
+  "id": "implementation-evaluation",
+  "title": "Implementation evaluation",
+  "stage": 5,
+  "label": "Impl. review",
+  "skill": "evaluating-implemented-plan",
+  "role": "evaluator",
+  "writer": "Evaluator (evaluator role, stage 5 implementation evaluation)",
+  "artifact": "05-implementation-review.json",
+  "output": "runs/<run-id>/05-implementation-review.json",
+  "verdicts": ["PASS", "FINDINGS"],
+  "verdictRule": "PASS only if the implementation matches the approved plan + requirements, every planned check/test was run with exact outputs, zero critical/high deviations persist, no undeclared scope change breaks a requirement, and every open watch irregularity is resolved with evidence (or carried as a finding). Otherwise FINDINGS.",
+  "positiveVerdict": "PASS",
+  "negativeVerdict": "FINDINGS",
+  "evaluationPayload": true,
+  "evaluatorRole": "implementation-evaluator",
+  "inputs": [
+    "02-plan.json",
+    "04-implementation.json",
+    "04-watch.json (implementation watch sidecar)",
+    "06-findings.json",
+    "06-watch.json (remediation watch sidecar)",
+    "repository and test evidence"
+  ],
+  "rules": [
+    "The evaluator is an independent agent: it never authored the plan or the implementation and sees only the run artifacts and repo evidence.",
+    "PASS only if: the implementation matches the approved plan + requirements, every planned check/test was run with exact outputs, zero critical/high deviations persist, no undeclared scope change breaks a requirement, and every open watch irregularity W-xx is resolved with evidence (or carried as a finding). Otherwise FINDINGS.",
+    "FINDINGS requires at least one finding with id, severity, requirement, evidence, observed, expected and requiredChange (findings.schema.json).",
+    "Every open W-xx from the watch reports (04-watch.json, 06-watch.json) must appear in evaluation.watchIrregularities, resolved with evidence or carried as a finding (carriedAs F-xx).",
+    "The evaluation object inside this output JSON follows contracts/evaluation.schema.json; findings follow contracts/findings.schema.json; the evaluation verdict must agree with the top-level verdict and counts must match the coverage rows and findings.",
+    "A worker cannot change a verdict to a softer one; the runner re-validates the output JSON and rejects a PASS verdict that violates the rule.",
+    "No style blocking: naming, formatting and layout preferences without a functional or technical consequence never cause a failed verdict."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["stage", "runId", "skill", "verdict", "note", "findings", "date", "inputsReviewed", "ruleApplied", "checksPerformed", "observations", "evaluation"],
+    "properties": {
+      "stage": { "type": "integer", "const": 5 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "const": "evaluating-implemented-plan" },
+      "verdict": { "type": "string", "enum": ["PASS", "FINDINGS"] },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "$ref": "findings.schema.json" } },
+      "date": { "type": "string", "minLength": 1 },
+      "inputsReviewed": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+      "ruleApplied": { "type": "string", "minLength": 1, "description": "the mechanical rule applied to reach the verdict" },
+      "checksPerformed": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["check", "passed"],
+          "properties": {
+            "check": { "type": "string", "minLength": 1 },
+            "passed": { "type": "boolean" }
+          }
+        }
+      },
+      "observations": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "style/naming/layout notes only; never affect the verdict" },
+      "evaluation": { "$ref": "evaluation.schema.json" }
+    }
+  },
+  "checks": [
+    { "type": "coverRequirements", "field": "evaluation.coverage", "key": "requirement", "message": "coverage matrix is missing {id}" },
+    { "type": "dispositionOpenFindings", "field": "evaluation.priorFindings", "key": "id", "dispositions": ["addressed", "not_addressed"], "missingMessage": "report does not disposition prior finding {ref} (\"Prior findings disposition\")", "invalidMessage": "prior finding {ref} needs a disposition (addressed / not_addressed) with evidence" },
+    { "type": "dispositionWatchIrregularities", "field": "evaluation.watchIrregularities", "key": "id", "dispositions": ["resolved", "open"], "missingMessage": "report does not disposition watch irregularity {id} from the watch report(s)", "invalidMessage": "watch irregularity {id} needs a disposition (resolved / open) with evidence" },
+    { "type": "planHashMatches", "field": "evaluation.planHash" }
+  ],
+  "example": {
+    "stage": 5,
+    "runId": "example-run",
+    "skill": "evaluating-implemented-plan",
+    "verdict": "PASS",
+    "note": "Implementation matches the approved plan; all checks rerun",
+    "findings": [],
+    "date": "2026-12-22",
+    "inputsReviewed": ["02-plan.json", "04-implementation.json", "04-watch.json", "06-findings.json", "06-watch.json"],
+    "ruleApplied": "Every requirement covered, 0 blocking findings, every W-xx resolved → PASS",
+    "checksPerformed": [
+      { "check": "Every requirement has a coverage row", "passed": true },
+      { "check": "Every prior finding has a disposition with evidence", "passed": true },
+      { "check": "Every watch irregularity has a disposition with evidence", "passed": true },
+      { "check": "Verification claims were actually run (commands + captured output)", "passed": true },
+      { "check": "No blocking findings open", "passed": true },
+      { "check": "Style/naming preferences excluded from the decision", "passed": true }
+    ],
+    "observations": [],
+    "evaluation": {
+      "evaluator": { "role": "implementation-evaluator" },
+      "verdict": "PASS",
+      "planHash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "coverage": [{ "requirement": "R-01", "status": "covered", "evidence": "04-implementation.json §3 / src/x.ts:42", "notes": "" }],
+      "priorFindings": [{ "id": "F-01", "disposition": "addressed", "evidence": "06-findings.json" }],
+      "watchIrregularities": [{ "id": "W-01", "disposition": "resolved", "evidence": "path:line / command output" }],
+      "counts": { "requirements": 1, "covered": 1, "missing": 0, "critical": 0, "high": 0, "medium": 0, "low": 0 }
+    }
+  }
+}

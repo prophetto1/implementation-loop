@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/00-run-input.json",
+  "contract": 1,
+  "id": "run-input",
+  "title": "Run input (run brief)",
+  "appliesTo": [1],
+  "writer": "Optional pre-run input (owner / Requirements Analyst); validated by the deterministic runner when present; never produced by the pipeline",
+  "artifact": "00-run-brief.json",
+  "output": "runs/<run-id>/00-run-brief.json",
+  "verdicts": [],
+  "verdictRule": "No verdict — inputs gathered, sources listed.",
+  "description": "The run brief is the bounded input every later stage trusts. It says what the run is for and which sources are authoritative — never requirements themselves (those belong to the Requirements contract). Optional: place runs/<run-id>/00-run-brief.json before stage 1 and the deterministic runner validates it against this contract and passes it to the Requirements Analyst as an input; when absent, stage 1 starts from the prompt sources.",
+  "rules": [
+    "List every source actually consulted, with enough pointer detail for the Requirements Analyst to re-read it.",
+    "State gaps honestly; never invent a source that was not read.",
+    "The brief contains no credentials, secrets or private third-party content.",
+    "Stage 1 may add sources it discovers, but must keep this list as the source index of the run.",
+    "orchestrator is always runner/runner.mjs - the deterministic runner is the only orchestrator (no LLM orchestrator exists)."
+  ],
+  "schema": {
+    "type": "object",
+    "required": ["runId", "task", "title", "repo", "created", "orchestrator", "intent", "sources", "scopeBounds", "successCriteria", "gaps"],
+    "properties": {
+      "runId": { "type": "string", "minLength": 1 },
+      "task": { "type": "string", "minLength": 1, "description": "Issue-tracker card or work-order reference" },
+      "title": { "type": "string", "minLength": 1 },
+      "repo": { "type": "string", "minLength": 1, "description": "working directory the workers run in" },
+      "created": { "type": "string", "minLength": 1 },
+      "orchestrator": { "type": "string", "const": "runner/runner.mjs", "description": "Always the deterministic runner - no LLM orchestrator exists." },
+      "intent": { "type": "string", "minLength": 1, "description": "what the owner wants and what he will do with it" },
+      "sources": {
+        "type": "object",
+        "required": ["transcripts", "libraryRecords", "ownerWords", "repoDocs"],
+        "properties": {
+          "transcripts": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "libraryRecords": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "ownerWords": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "repoDocs": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "scopeBounds": {
+        "type": "object",
+        "required": ["inScope", "outOfScope", "constraints"],
+        "properties": {
+          "inScope": { "type": "string", "minLength": 1 },
+          "outOfScope": { "type": "string", "minLength": 1 },
+          "constraints": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "successCriteria": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "gaps": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    }
+  },
+  "example": {
+    "runId": "example-run",
+    "task": "Issue-tracker card or work-order reference",
+    "title": "short title",
+    "repo": "working directory",
+    "created": "2026-12-22",
+    "orchestrator": "runner/runner.mjs",
+    "intent": "…",
+    "sources": { "transcripts": [], "libraryRecords": [], "ownerWords": [], "repoDocs": [] },
+    "scopeBounds": { "inScope": "…", "outOfScope": "…", "constraints": [] },
+    "successCriteria": ["…"],
+    "gaps": []
+  }
+}

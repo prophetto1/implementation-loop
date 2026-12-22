@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/evaluation.schema.json",
+  "title": "Implementation Loop evaluation payload (embedded in 03-plan-review.json / 05-implementation-review.json)",
+  "description": "The structured evaluation lives inside the stage output JSON under the top-level evaluation field; findings live at the top level of the same output JSON (findings.schema.json) and counts are computed from coverage and those findings.",
+  "type": "object",
+  "required": ["evaluator", "verdict", "planHash", "coverage", "priorFindings", "watchIrregularities", "counts"],
+  "additionalProperties": false,
+  "properties": {
+    "evaluator": {
+      "type": "object",
+      "required": ["role"],
+      "additionalProperties": false,
+      "properties": {
+        "role": { "type": "string", "enum": ["plan-evaluator-approver", "implementation-evaluator"] }
+      }
+    },
+    "verdict": { "type": "string", "enum": ["APPROVED", "REWORK", "PASS", "FINDINGS"] },
+    "planHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "sha256 of 02-plan.json reviewed" },
+    "coverage": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["requirement", "status", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "requirement": { "type": "string", "pattern": "^R-[0-9]+$" },
+          "status": { "type": "string", "enum": ["covered", "partial", "missing", "excluded"] },
+          "evidence": { "type": "string", "minLength": 1 },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "priorFindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "disposition", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^F-[0-9]+[A-Za-z0-9-]*$" },
+          "disposition": { "type": "string", "enum": ["addressed", "not_addressed"] },
+          "evidence": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "watchIrregularities": {
+      "type": "array",
+      "description": "One row per watch irregularity W-xx from 04-watch.json / 06-watch.json (stage 5 dispositions them; stage 3 records an empty array).",
+      "items": {
+        "type": "object",
+        "required": ["id", "disposition", "evidence"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^W-[0-9]+$" },
+          "disposition": { "type": "string", "enum": ["resolved", "open"] },
+          "evidence": { "type": "string", "minLength": 1 },
+          "carriedAs": { "type": "string", "pattern": "^F-[0-9]+[A-Za-z0-9-]*$" }
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["requirements", "covered", "missing", "critical", "high", "medium", "low"],
+      "additionalProperties": false,
+      "properties": {
+        "requirements": { "type": "integer", "minimum": 0 },
+        "covered": { "type": "integer", "minimum": 0 },
+        "missing": { "type": "integer", "minimum": 0 },
+        "critical": { "type": "integer", "minimum": 0 },
+        "high": { "type": "integer", "minimum": 0 },
+        "medium": { "type": "integer", "minimum": 0 },
+        "low": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

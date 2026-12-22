@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/01-requirements.json",
+  "contract": 2,
+  "id": "requirements",
+  "title": "Requirements",
+  "stage": 1,
+  "label": "Requirements",
+  "skill": "organizing-and-writing-requirements",
+  "role": "builder",
+  "writer": "Requirements Analyst (builder role, stage 1)",
+  "artifact": "01-requirements.json",
+  "output": "runs/<run-id>/01-requirements.json",
+  "verdicts": ["DONE"],
+  "verdictRule": "DONE only when the readiness gate passes. Otherwise write Q-xx gaps and return a verdict note stating the run is blocked on owner input; never invent requirements.",
+  "inputs": [
+    "00-run-brief.json (run brief, contract 1) when present",
+    "transcripts, notes and Library records listed in the run brief source index"
+  ],
+  "rules": [
+    "Every requirement has a stable ID (R-xx), a priority (Must/Should/Could) and at least one source pointer.",
+    "Every requirement is atomic and testable — a reviewer can say yes or no from the artifact/code, not from opinion.",
+    "Locked decisions (D-xx) are separated from proposals and preferences; conflicts are resolved by latest owner direction and superseded items are marked.",
+    "Every open question (Q-xx) has a recommended default and what happens if ignored; anything unstated is a question or a verification assumption, never silent scope.",
+    "Scope and non-goals are explicit; no architecture, API/schema design, task breakdown or code is embedded.",
+    "The source index lists every transcript/record consulted (contract 1).",
+    "Evidence or it did not happen: every claim cites a file path + line/section, a command + captured output, or an owner/artifact quote.",
+    "IDs stay stable: R-xx, D-xx, Q-xx, N-xx, C-xx, P-xx, A-xx, F-xx and W-xx are never renumbered or reused; later stages reference them exactly."
+  ],
+  "readinessGate": "DONE requires: IDs assigned, readiness checklist satisfied, no contradictions unresolved. Otherwise write Q-xx gaps and return a verdict note that says the run is blocked on owner input; do not invent requirements.",
+  "schema": {
+    "type": "object",
+    "required": ["stage", "runId", "skill", "verdict", "note", "findings", "revision", "date", "sourcesMined", "intent", "outcomes", "scope", "actors", "entities", "functionalRequirements", "constraints", "decisions", "preferences", "openQuestions", "assumptions", "glossary", "sourceIndex"],
+    "properties": {
+      "stage": { "type": "integer", "const": 1 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "const": "organizing-and-writing-requirements" },
+      "verdict": { "type": "string", "enum": ["DONE"] },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "$ref": "findings.schema.json" } },
+      "revision": { "type": "integer", "minimum": 1 },
+      "date": { "type": "string", "minLength": 1 },
+      "sourcesMined": { "type": "integer", "minimum": 0 },
+      "intent": {
+        "type": "object",
+        "required": ["problem", "whyNow", "intendedUse"],
+        "properties": {
+          "problem": { "type": "string", "minLength": 1 },
+          "whyNow": { "type": "string", "minLength": 1 },
+          "intendedUse": { "type": "string", "minLength": 1 }
+        }
+      },
+      "outcomes": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["id", "outcome"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^O-[0-9]+$" },
+            "outcome": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "scope": {
+        "type": "object",
+        "required": ["inScope", "nonGoals", "deferred"],
+        "properties": {
+          "inScope": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "nonGoals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "nonGoal", "source"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^N-[0-9]+$" },
+                "nonGoal": { "type": "string", "minLength": 1 },
+                "source": { "type": "string", "minLength": 1 }
+              }
+            }
+          },
+          "deferred": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      },
+      "actors": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "entities": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+      "functionalRequirements": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["id", "requirement", "priority", "source"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^R-[0-9]+$" },
+            "requirement": { "type": "string", "minLength": 1 },
+            "priority": { "type": "string", "enum": ["Must", "Should", "Could"] },
+            "source": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "constraints": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "constraint", "source"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^C-[0-9]+$" },
+            "constraint": { "type": "string", "minLength": 1 },
+            "source": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "decisions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "decision", "source", "date"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^D-[0-9]+$" },
+            "decision": { "type": "string", "minLength": 1 },
+            "source": { "type": "string", "minLength": 1 },
+            "date": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "preferences": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "preference"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^P-[0-9]+$" },
+            "preference": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "openQuestions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "question", "whyItMatters", "recommendedDefault", "ownerAnswer"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^Q-[0-9]+$" },
+            "question": { "type": "string", "minLength": 1 },
+            "whyItMatters": { "type": "string", "minLength": 1 },
+            "recommendedDefault": { "type": "string", "minLength": 1 },
+            "ownerAnswer": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "assumptions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["id", "assumption", "verifyIn"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^A-[0-9]+$" },
+            "assumption": { "type": "string", "minLength": 1 },
+            "verifyIn": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "glossary": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["term", "meaning"],
+          "properties": {
+            "term": { "type": "string", "minLength": 1 },
+            "meaning": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "sourceIndex": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+    }
+  },
+  "checks": [
+    { "type": "requirements" }
+  ],
+  "example": {
+    "stage": 1,
+    "runId": "example-run",
+    "skill": "organizing-and-writing-requirements",
+    "verdict": "DONE",
+    "note": "Requirements complete; readiness gate passed",
+    "findings": [],
+    "revision": 1,
+    "date": "2026-12-22",
+    "sourcesMined": 1,
+    "intent": { "problem": "…", "whyNow": "…", "intendedUse": "…" },
+    "outcomes": [{ "id": "O-01", "outcome": "…" }],
+    "scope": { "inScope": ["…"], "nonGoals": [{ "id": "N-01", "nonGoal": "…", "source": "…" }], "deferred": [] },
+    "actors": ["…"],
+    "entities": ["…"],
+    "functionalRequirements": [{ "id": "R-01", "requirement": "…", "priority": "Must", "source": "…" }],
+    "constraints": [{ "id": "C-01", "constraint": "…", "source": "…" }],
+    "decisions": [{ "id": "D-01", "decision": "…", "source": "…", "date": "2026-12-22" }],
+    "preferences": [{ "id": "P-01", "preference": "…" }],
+    "openQuestions": [{ "id": "Q-01", "question": "…", "whyItMatters": "…", "recommendedDefault": "…", "ownerAnswer": "(open)" }],
+    "assumptions": [{ "id": "A-01", "assumption": "…", "verifyIn": "…" }],
+    "glossary": [{ "term": "…", "meaning": "…" }],
+    "sourceIndex": ["…"]
+  }
+}

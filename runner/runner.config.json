@@ -1,0 +1,65 @@
+{
+  "db": "runs.db",
+  "runsRoot": "runs",
+  "skillsRoot": "skills",
+  "stateScript": "scripts/pipeline.mjs",
+  "harness": "fake",
+  "command": "",
+  "fakeScript": "",
+  "maxSteps": 50,
+  "workerRetries": 2,
+  "blindReviewEvery": 5,
+  "notifyCommand": "",
+  "cwd": "",
+  "workerProfiles": {
+    "builder": {
+      "harness": "launcher",
+      "launcher": "agent-cli",
+      "family": "prompt-file",
+      "session": "builder",
+      "model": ""
+    },
+    "watcher": {
+      "harness": "launcher",
+      "launcher": "agent-cli",
+      "family": "prompt-file",
+      "session": "watcher",
+      "model": ""
+    },
+    "evaluator": {
+      "harness": "launcher",
+      "launcher": "agent-cli",
+      "family": "prompt-file",
+      "session": "evaluator",
+      "model": ""
+    },
+    "verifier": {
+      "harness": "launcher",
+      "launcher": "agent-cli",
+      "family": "prompt-file",
+      "session": "verifier",
+      "model": ""
+    },
+    "blind-reviewer": {
+      "harness": "launcher",
+      "launcher": "agent-cli",
+      "family": "prompt-file",
+      "session": "blind-reviewer",
+      "model": ""
+    }
+  },
+  "workers": {
+    "1": "builder",
+    "2": "builder",
+    "3": "evaluator",
+    "4": "builder",
+    "5": "evaluator",
+    "6": "builder",
+    "7": "verifier"
+  },
+  "blindReview": {
+    "profile": "blind-reviewer",
+    "every": 5
+  },
+  "sessionMode": ""
+}
