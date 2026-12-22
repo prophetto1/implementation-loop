@@ -4,3 +4,4 @@ runs.db-*
 node_modules/
 # Internal QA checklist kept local, not published
 SMOKE-TEST.md
+runner.config.local.json
