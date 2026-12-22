@@ -341,7 +341,7 @@ export function buildStubArtifact({
 
 export function createFakeHarness(plan = {}, { silent = true } = {}) {
   const queues = {};
-  const nonStageKeys = new Set(['findings', 'verdictFindings', 'invalidAttempts', 'invalidArtifacts', 'invalidWatchArtifacts', 'invalidBlindReview', 'evaluation', 'omitEvaluation', 'watch', 'requirements', 'blindReview', 'roomMessages']);
+  const nonStageKeys = new Set(['findings', 'verdictFindings', 'invalidAttempts', 'invalidArtifacts', 'invalidWatchArtifacts', 'invalidBlindReview', 'evaluation', 'omitEvaluation', 'watch', 'requirements', 'blindReview', 'roomMessages', 'artifactOverrides']);
   const roomPlan = Array.isArray(plan.roomMessages) ? plan.roomMessages : [];
   const roomFired = new Set();
   const fireRoom = (stage, isWatch, runDir) => {
@@ -467,6 +467,10 @@ export function createFakeHarness(plan = {}, { silent = true } = {}) {
             }
           }
           if (omitEvaluation.has(key)) delete output.evaluation;
+        }
+        const stageOverride = plan.artifactOverrides?.[key];
+        if (stageOverride && typeof stageOverride === 'object') {
+          for (const [field, value] of Object.entries(stageOverride)) output[field] = value;
         }
         await fs.writeFile(artifactPath, JSON.stringify(output, null, 2) + '\n', 'utf8');
       }

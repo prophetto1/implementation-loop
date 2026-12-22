@@ -37,6 +37,12 @@ export function createStateAdapter({ script, db }) {
       if (Array.isArray(trigger) && trigger.length) args.push('--trigger', trigger.join(','));
       return JSON.parse(exec(args));
     },
+    drift(runId, { fromStage, note }) {
+      const args = ['drift', runId];
+      if (fromStage !== undefined) args.push('--from', String(fromStage));
+      if (note) args.push('--note', String(note));
+      return exec(args);
+    },
     verdict(runId, verdict, { note = '', artifact = '', findingsFile = null, by = null, planHash = null } = {}) {
       const args = ['verdict', runId, String(verdict).toUpperCase()];
       if (note) args.push('--note', String(note));

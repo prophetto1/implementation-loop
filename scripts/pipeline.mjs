@@ -241,6 +241,18 @@ async function main() {
     console.log(JSON.stringify({ runId, kind: 'blind', ...result }));
     return;
   }
+  if (command === 'drift') {
+    // Approved plan changed after approval (or approval evidence is missing):
+    // clear the approval and return the run to stage 3 so a new revision must
+    // be approved before the builder can run again.
+    const fromStage = Number(flags.from || run.stage);
+    const note = flags.note && flags.note !== true ? String(flags.note) : 'approved plan changed after approval';
+    const now = nowIso();
+    updateRun(db, run.id, { stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, updated_at: now });
+    addEvent(db, { runId: run.id, stage: fromStage, action: 'gate', note, attempt: run.attempt, at: now });
+    console.log(`run ${run.id}: plan drift at stage ${fromStage} - approval cleared, returned to stage 3 (${note})`);
+    return;
+  }
 
   if (command === 'verdict') {
     let findings = [];

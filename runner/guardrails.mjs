@@ -113,11 +113,105 @@ function watchIdsFromReports(paths) {
 }
 
 function hasExactCounts(text) {
+  // Exact counts or an exit code are required. "not run", "n/a" and "no tests"
+  // are NOT evidence and never satisfy this check.
   return /\b\d+\s*\/\s*\d+\b/.test(text)
-    || /\bexit\s+\d+\b/i.test(text)
+    || /\bexit(?:\s+code)?\s*[:=]?\s*\d+\b/i.test(text)
     || /\b\d+\s+(?:passed|failed|passing|failing|tests?)\b/i.test(text)
-    || /\b(?:passed|failed)\s*[:=]\s*\d+/i.test(text)
-    || /\bnot run\b|\bn\/?a\b|\bno tests?\b/i.test(text);
+    || /\b(?:passed|failed)\s*[:=]\s*\d+/i.test(text);
+}
+
+/** Parse a test/build evidence result string and report anything that contradicts PASS. */
+function parseEvidenceResult(result) {
+  const text = String(result || '');
+  const issues = [];
+  const lower = text.toLowerCase();
+  if (/\bnot run\b|\bn\/a\b|\bno tests?\b/.test(lower)) issues.push('no executed result');
+  const ratioRe = /\b(\d+)\s*\/\s*(\d+)\b/g;
+  let match;
+  while ((match = ratioRe.exec(text))) {
+    const passed = Number(match[1]);
+    const total = Number(match[2]);
+    if (passed > total) issues.push(`invalid ratio ${match[0]}`);
+    else if (passed < total) issues.push(`only ${passed}/${total} passed (${total - passed} failed)`);
+  }
+  const exitMatch = text.match(/\bexit(?:\s+code)?\s*[:=]?\s*(\d+)\b/i);
+  if (exitMatch && Number(exitMatch[1]) !== 0) issues.push(`nonzero exit code ${exitMatch[1]}`);
+  const failRe = /\b(?:failed|failing|failures?)\s*[:=]?\s*(\d+)\b|\b(\d+)\s+(?:failed|failing|failures?)\b/gi;
+  while ((match = failRe.exec(text))) {
+    const count = Number(match[1] ?? match[2]);
+    if (count > 0) issues.push(`${count} failed`);
+  }
+  const unverifiedRe = /\bunverified\s*[:=]?\s*(\d+)\b|\b(\d+)\s+unverified\b/gi;
+  while ((match = unverifiedRe.exec(text))) {
+    const count = Number(match[1] ?? match[2]);
+    if (count > 0) issues.push(`${count} unverified`);
+  }
+  return { issues };
+}
+
+/**
+ * Stage 7 PASS must reconcile with the actual results it reports: no failed or
+ * unverified requirement row, no unchecked/false acceptance row, no failing or
+ * unexecuted test evidence, no nonzero exit, no open watch irregularity, no
+ * unresolved prior finding, no "notVerified" items, and consistent totals.
+ */
+function verificationPassReconciliation(data) {
+  const errors = [];
+  const reqRows = Array.isArray(data.requirementVerification) ? data.requirementVerification : [];
+  for (const row of reqRows) {
+    if (!row || typeof row !== 'object') continue;
+    if (row.status !== 'verified') {
+      errors.push(`PASS contradicts requirement verification: ${row.requirement || '?'} is ${row.status || 'missing'} - must be verified`);
+    } else if (typeof row.observed !== 'string' || /^\s*(not run|n\/a|none)\s*$/i.test(row.observed)) {
+      errors.push(`requirement ${row.requirement || '?'} has no observed evidence`);
+    }
+  }
+  const failedReqs = new Set(reqRows.filter((row) => row && row.status !== 'verified').map((row) => String(row.requirement || '')));
+  const checklist = Array.isArray(data.acceptanceChecklist) ? data.acceptanceChecklist : [];
+  for (const item of checklist) {
+    if (!item || typeof item !== 'object') continue;
+    if (item.passed !== true) errors.push(`PASS contradicts acceptance checklist: ${item.id || 'check'} is not passed`);
+    else if (failedReqs.has(String(item.id || ''))) errors.push(`acceptance checklist ${item.id} claims passed while its requirement is not verified`);
+  }
+  const evidence = Array.isArray(data.testEvidence) ? data.testEvidence : [];
+  let evidencePassedSum = 0;
+  let evidenceFailedSum = 0;
+  let hasRatio = false;
+  for (const row of evidence) {
+    if (!row || typeof row !== 'object') continue;
+    const result = String(row.result || '');
+    const parsed = parseEvidenceResult(result);
+    if (!hasExactCounts(result)) errors.push(`test evidence "${row.suite || '?'}" has no exact counts or exit code (${result || 'empty'})`);
+    for (const issue of parsed.issues) errors.push(`test evidence "${row.suite || '?'}" contradicts PASS: ${issue}`);
+    const ratio = result.match(/\b(\d+)\s*\/\s*(\d+)\b/);
+    if (ratio) {
+      hasRatio = true;
+      evidencePassedSum += Number(ratio[1]);
+      evidenceFailedSum += Math.max(0, Number(ratio[2]) - Number(ratio[1]));
+    }
+  }
+  const counts = data.finalCounts && typeof data.finalCounts === 'object' ? data.finalCounts : {};
+  if (Number(counts.failed) > 0) errors.push(`PASS contradicts finalCounts.failed = ${counts.failed}`);
+  if (Number(counts.unverified) > 0) errors.push(`PASS contradicts finalCounts.unverified = ${counts.unverified}`);
+  if (Number(counts.passed) <= 0) errors.push('PASS requires finalCounts.passed > 0');
+  if (hasRatio) {
+    if (Number(counts.failed) < evidenceFailedSum) errors.push(`finalCounts.failed ${counts.failed} is inconsistent with test evidence failures ${evidenceFailedSum}`);
+    if (Number(counts.passed) < evidencePassedSum) errors.push(`finalCounts.passed ${counts.passed} is inconsistent with test evidence passes ${evidencePassedSum}`);
+  }
+  const notVerified = Array.isArray(data.notVerified) ? data.notVerified : [];
+  if (notVerified.length) errors.push(`PASS requires notVerified to be empty (found ${notVerified.length}: ${notVerified.slice(0, 3).join('; ')})`);
+  const watchRows = Array.isArray(data.watchIrregularities) ? data.watchIrregularities : [];
+  for (const row of watchRows) {
+    if (row && row.disposition !== 'resolved') errors.push(`PASS contradicts open watch irregularity ${row.id || '?'}`);
+  }
+  const priorRows = Array.isArray(data.priorFindingsChecked) ? data.priorFindingsChecked : [];
+  for (const row of priorRows) {
+    if (row && /\b(open|pending|not[\s_-]*(addressed|fixed|resolved))\b/i.test(String(row.disposition || ''))) {
+      errors.push(`PASS contradicts unresolved prior finding ${row.finding || '?'} (${row.disposition})`);
+    }
+  }
+  return errors;
 }
 
 function runWatchSidecarCheck(data, check, errors) {
@@ -307,6 +401,11 @@ export function validateArtifacts({
       default:
         errors.push(`unknown contract check type "${check.type}"`);
     }
+  }
+
+  // Stage 7 PASS is only valid when it reconciles with its own evidence.
+  if (stageNumber === 7 && ctx.verdict === 'PASS') {
+    errors.push(...verificationPassReconciliation(data));
   }
 
   return { ok: errors.length === 0, errors };

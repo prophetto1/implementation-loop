@@ -246,6 +246,69 @@ export async function blindReviewTriggers({ paths, after, every = 5 }) {
   return reasons;
 }
 
+function sha256FileHex(file) {
+  try { return createHash('sha256').update(fsSync.readFileSync(file)).digest('hex'); } catch { return null; }
+}
+
+function planHandoffDocument(paths, run, planHash) {
+  return {
+    runId: run.id,
+    stage: 3,
+    verdict: 'APPROVED',
+    planArtifact: path.basename(paths.artifact(2)),
+    planPath: paths.artifact(2),
+    planHash: planHash || null,
+    approvalArtifact: path.basename(paths.artifact(3)),
+    approvedBy: run.approved_by || APPROVAL_ROLE,
+    approvedAt: run.approved_at || new Date().toISOString(),
+    deliveredTo: ['builder', 'watcher'],
+    note: 'Approved plan handoff — delivered to the builder (implementer) and to the watchtower, which watches the builder against this exact plan and hash. Any change to the plan invalidates the approval.',
+  };
+}
+
+/**
+ * Approval integrity preflight, run before every post-approval stage (4, 5, 6, 7)
+ * and on resume:
+ *   - the current 02-plan.json sha256 must equal the stored approved plan_hash;
+ *     otherwise the approval is cleared and the run returns to stage 3 so a new
+ *     revision is approved before the builder can run again;
+ *   - the approved-plan handoff must exist with the matching run id, plan hash and
+ *     approver; if it is missing/stale it is recreated only from the stored and
+ *     verified approval evidence.
+ */
+async function ensurePlanIntegrity({ state, run, paths, notify }) {
+  if (!run || run.status !== 'active' || Number(run.stage) < 4) return { ok: true };
+  const approved = run.plan_hash || null;
+  const current = sha256FileHex(paths.artifact(2));
+  if (!approved || !run.approved_by || !current || current !== approved) {
+    const note = !approved || !run.approved_by
+      ? `no recorded plan approval (plan_hash/approved_by missing) before stage ${run.stage}`
+      : `02-plan.json sha256 changed from approved ${approved} to ${current || 'missing'}`;
+    state.drift(run.id, { fromStage: run.stage, note });
+    notify.notify({
+      type: 'plan_drift', runId: run.id, stage: run.stage,
+      message: `plan drift at stage ${run.stage}: ${note} — stopped the builder and returned to stage 3 for re-approval`,
+    });
+    return { ok: false, drifted: true };
+  }
+  let handoff = null;
+  try { handoff = JSON.parse(fsSync.readFileSync(paths.planHandoff, 'utf8')); } catch {}
+  const validHandoff = Boolean(handoff)
+    && handoff.runId === run.id
+    && handoff.planHash === approved
+    && handoff.approvedBy === run.approved_by
+    && handoff.planArtifact === path.basename(paths.artifact(2));
+  if (!validHandoff) {
+    const document = planHandoffDocument(paths, run, approved);
+    await fs.writeFile(paths.planHandoff, JSON.stringify(document, null, 2) + '\n', 'utf8');
+    notify.notify({
+      type: 'plan_handoff_recreated', runId: run.id, stage: run.stage,
+      message: `approved plan handoff recreated from stored approval evidence (${path.basename(paths.planHandoff)}, hash ${approved.slice(0, 12)}...)`,
+    });
+  }
+  return { ok: true };
+}
+
 /**
  * Run the pipeline for one run id until it reaches a terminal gate (done,
  * stopped) or maxSteps. Returns { status, run, steps, stage?, errors? }.
@@ -331,6 +394,10 @@ export async function runPipeline({
       notify.notify({ type: run.status, runId, stage: run.stage, message: describeGate(summary) });
       return { status: run.status, run, steps, summary, ...(blindReviewResult ? { blindReview: blindReviewResult } : {}) };
     }
+
+    // Approval integrity preflight for stages 4-7 (including resume).
+    const integrity = await ensurePlanIntegrity({ state, run, paths, notify });
+    if (!integrity.ok && integrity.drifted) continue;
 
     const stage = run.stage;
     const meta = STAGES[stage];
@@ -470,19 +537,7 @@ export async function runPipeline({
       // Approved plan handoff: a copy goes to the builder (implementer) and to
       // the watchtower (second process beside stages 4 and 6) so both work from
       // the same approved plan and hash.
-      const handoff = {
-        runId,
-        stage: 3,
-        verdict: 'APPROVED',
-        planArtifact: path.basename(paths.artifact(2)),
-        planPath: paths.artifact(2),
-        planHash: planHash || null,
-        approvalArtifact: path.basename(paths.artifact(3)),
-        approvedBy: after.run.approved_by || APPROVAL_ROLE,
-        approvedAt: after.run.approved_at || new Date().toISOString(),
-        deliveredTo: ['builder', 'watcher'],
-        note: 'Approved plan handoff — delivered to the builder (implementer) and to the watchtower, which watches the builder against this exact plan and hash. Any change to the plan invalidates the approval.',
-      };
+      const handoff = planHandoffDocument(paths, after.run, planHash);
       await fs.writeFile(paths.planHandoff, JSON.stringify(handoff, null, 2) + '\n', 'utf8');
       notify.notify({
         type: 'plan_handoff', runId, stage: 3,

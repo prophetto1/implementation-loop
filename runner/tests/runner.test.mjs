@@ -674,3 +674,126 @@ test('legacy runs.db without the new columns migrates to the current schema vers
   assert.equal(db.prepare("SELECT repair_attempt FROM runs WHERE id = 'old'").get().repair_attempt, 0);
   db.close();
 });
+
+test('stage 7 PASS is rejected when its own verification evidence contradicts it', async (t) => {
+  const ws = await makeWorkspace(t, 'verify-reconcile');
+  const paths = createRunPaths(ws.runsRoot, 'verify-reconcile');
+  await paths.ensure();
+  await fs.writeFile(paths.artifact(1), buildStubArtifact({ stage: 1, runId: 'verify-reconcile', verdict: 'DONE', requirementIds: ['R-01'] }), 'utf8');
+  await fs.writeFile(paths.artifact(2), buildStubArtifact({ stage: 2, runId: 'verify-reconcile', verdict: 'DONE', runDir: paths.dir }), 'utf8');
+  const planHash = createHash('sha256').update(await fs.readFile(paths.artifact(2))).digest('hex');
+  const base = JSON.parse(buildStubArtifact({ stage: 7, runId: 'verify-reconcile', verdict: 'PASS', runDir: paths.dir }));
+  base.verdict = 'PASS';
+  base.approvedPlanHash = planHash;
+  const write = async (overrides) => {
+    await fs.writeFile(paths.artifact(7), JSON.stringify({ ...base, ...overrides }, null, 2), 'utf8');
+  };
+  await write({});
+  assert.deepEqual(validateArtifacts({ stage: 7, verdict: 'PASS', paths }).errors, []);
+  await write({
+    requirementVerification: [{ requirement: 'R-01', claim: 'x', check: 'node --test', observed: '3/4 passed; exit 1', status: 'failed' }],
+    testEvidence: [{ suite: 'Tests', command: 'node --test', result: '3/4 passed; exit 1; failed: 1' }],
+    acceptanceChecklist: [{ id: 'R-01', check: 'x', evidence: '3/4 passed', passed: false }],
+    watchIrregularities: [{ id: 'W-01', disposition: 'open', evidence: 'unresolved' }],
+    notVerified: ['mandatory check not run'],
+    finalCounts: { passed: 3, failed: 1, skipped: 0, unverified: 0 },
+  });
+  const bad = validateArtifacts({ stage: 7, verdict: 'PASS', paths });
+  assert.equal(bad.ok, false);
+  assert.ok(bad.errors.some((e) => /PASS contradicts requirement verification: R-01 is failed/.test(e)), bad.errors.join('\n'));
+  assert.ok(bad.errors.some((e) => /only 3\/4 passed/.test(e)));
+  assert.ok(bad.errors.some((e) => /nonzero exit code 1/.test(e)));
+  assert.ok(bad.errors.some((e) => /PASS contradicts finalCounts.failed = 1/.test(e)));
+  assert.ok(bad.errors.some((e) => /acceptance checklist: R-01 is not passed/.test(e)));
+  assert.ok(bad.errors.some((e) => /PASS contradicts open watch irregularity W-01/.test(e)));
+  assert.ok(bad.errors.some((e) => /PASS requires notVerified to be empty/.test(e)));
+  await write({ testEvidence: [{ suite: 'Tests', command: 'node --test', result: 'not run' }] });
+  const notRun = validateArtifacts({ stage: 7, verdict: 'PASS', paths });
+  assert.equal(notRun.ok, false);
+  assert.ok(notRun.errors.some((e) => /has no exact counts or exit code|no executed result/.test(e)));
+});
+
+test('runner rejects a false stage 7 PASS through the guardrail repair path', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'verify-false-pass');
+  const harness = createFakeHarness({
+    artifactOverrides: {
+      '7': {
+        requirementVerification: [{ requirement: 'R-01', claim: 'x', check: 'node --test', observed: '3/4 passed; exit 1', status: 'failed' }],
+        testEvidence: [{ suite: 'Tests', command: 'node --test', result: '3/4 passed; exit 1; failed: 1' }],
+        finalCounts: { passed: 3, failed: 1, skipped: 0, unverified: 0 },
+      },
+    },
+  });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'False PASS', harness, workerRetries: 0 });
+  assert.equal(result.status, 'worker_failed');
+  assert.equal(result.stage, 7);
+  const rejected = (await ws.readLog()).filter((e) => e.type === 'invalid_artifact');
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0].message, /PASS contradicts|only 3\/4 passed|finalCounts\.failed/);
+  assert.equal(ws.state.show('verify-false-pass').run.status, 'active');
+});
+
+test('a plan changed after approval returns the run to stage 3 before the builder runs', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'plan-drift');
+  const base = createFakeHarness({});
+  let pause = true;
+  const pausing = {
+    calls: base.calls,
+    async dispatch(ctx) {
+      if (ctx.stage === 4 && !ctx.watch && pause) { pause = false; throw new Error('paused after plan approval'); }
+      return base.dispatch(ctx);
+    },
+  };
+  await assert.rejects(() => runPipeline({ ...ws.baseArgs, title: 'Plan drift', harness: pausing }), /paused after plan approval/);
+  const approvedRun = ws.state.show('plan-drift');
+  assert.equal(approvedRun.run.stage, 4);
+  assert.equal(approvedRun.run.status, 'active');
+  const oldHash = approvedRun.run.plan_hash;
+  assert.ok(/^[0-9a-f]{64}$/.test(oldHash));
+  // Tamper with the approved plan between approval and implementation/resume.
+  await fs.appendFile(pathsFor(ws).artifact(2), '\n{"tampered":true}\n', 'utf8');
+  const harness = createFakeHarness({});
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Plan drift', harness });
+  assert.equal(result.status, 'done');
+  const resumedStages = builderCalls(harness);
+  assert.equal(resumedStages[0], 3, 'after drift the first worker is the stage-3 evaluator, not the builder');
+  const log = await ws.readLog();
+  assert.ok(log.some((e) => e.type === 'plan_drift'));
+  const summary = ws.state.show('plan-drift');
+  const approves = summary.events.filter((e) => e.action === 'approve' && e.stage === 3);
+  assert.equal(approves.length, 2, 'the new plan got a fresh approval');
+  assert.notEqual(summary.run.plan_hash, oldHash);
+  const newHash = createHash('sha256').update(await fs.readFile(pathsFor(ws).artifact(2))).digest('hex');
+  assert.equal(summary.run.plan_hash, newHash);
+  const handoff = await ws.readJson('approved-plan-handoff.json');
+  assert.equal(handoff.planHash, newHash);
+});
+
+test('a lost approved-plan handoff is recreated from stored approval evidence on resume', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'handoff-lost');
+  const base = createFakeHarness({});
+  let pause = true;
+  const pausing = {
+    calls: base.calls,
+    async dispatch(ctx) {
+      if (ctx.stage === 4 && !ctx.watch && pause) { pause = false; throw new Error('paused after plan approval'); }
+      return base.dispatch(ctx);
+    },
+  };
+  await assert.rejects(() => runPipeline({ ...ws.baseArgs, title: 'Lost handoff', harness: pausing }), /paused after plan approval/);
+  const approvedRun = ws.state.show('handoff-lost');
+  assert.equal(approvedRun.run.stage, 4);
+  await fs.rm(pathsFor(ws).planHandoff, { force: true });
+  assert.equal(await ws.exists('approved-plan-handoff.json'), false);
+  const harness = createFakeHarness({});
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Lost handoff', harness });
+  assert.equal(result.status, 'done');
+  assert.equal((await ws.readLog()).some((e) => e.type === 'plan_handoff_recreated'), true);
+  const handoff = await ws.readJson('approved-plan-handoff.json');
+  assert.equal(handoff.planHash, approvedRun.run.plan_hash);
+  assert.equal(handoff.runId, 'handoff-lost');
+});
+
+function pathsFor(ws) {
+  return createRunPaths(ws.runsRoot, path.basename(ws.runDir));
+}
