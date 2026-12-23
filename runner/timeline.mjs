@@ -264,7 +264,7 @@ export function renderTimelineHtml(timeline) {
   h2{font-size:14px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em;color:#475467}
   table{width:100%;border-collapse:collapse} td,th{text-align:left;padding:8px 8px;border-top:1px solid #eef0f4;vertical-align:top;font-size:12.5px}
   th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#667085;border-top:0}
-  tr.s-in-progress{background:#f5f7ff} tr.s-REWORK,tr.s-FINDINGS,tr.s-FAIL,tr.s-drift{background:#fff7ed}
+  tr.s-in-progress{background:#f5f7ff} tr.s-REWORK,tr.s-FINDINGS,tr.s-PLAN_DRIFT,tr.s-FAIL,tr.s-drift{background:#fff7ed}
   code{font-family:ui-monospace,Consolas,monospace;font-size:11.5px}
   footer{color:#667085;font-size:11px;font-family:ui-monospace,Consolas,monospace;margin-top:12px}
 </style></head><body><div class="wrap">

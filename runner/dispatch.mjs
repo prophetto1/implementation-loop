@@ -52,7 +52,7 @@ const VERDICT_CONTRACT = `Write ONE stage output JSON at the path given above. I
      "note": "<one-line summary>",
      "findings": [{ "id": "F-01", "severity": "critical|high|medium|low", "requirement": "R-01", "evidence": "file:line or command output", "observed": "what is there", "expected": "what is required", "requiredChange": "concrete fix" }],
      ...stage fields required by the contract schema... }
-   There is no separate verdict file and no separate evaluation payload file: verdict, findings and (stages 3 and 5) the "evaluation" object all live in the stage output JSON. REWORK and FINDINGS require at least one finding with the full fields above (contracts/findings.schema.json). Do not call pipeline.mjs - the runner records your verdict. At stage 3 the APPROVED verdict is the combined plan-approval decision (recorded as approved_by: plan-approver).`;
+   There is no separate verdict file and no separate evaluation payload file: verdict, findings and (stages 3 and 5) the "evaluation" object all live in the stage output JSON. REWORK, FINDINGS and PLAN_DRIFT require at least one finding with the full fields above (contracts/findings.schema.json). Do not call pipeline.mjs - the runner records your verdict. At stage 3 the APPROVED verdict is the combined plan-approval decision (recorded as approved_by: plan-approver). At stage 5 use PLAN_DRIFT when the approved plan cannot be satisfied as written; FINDINGS is only for gaps the builder can repair against the current approved hash.`;
 
 export async function collectReferenceFiles(skillDir) {
   const files = [];

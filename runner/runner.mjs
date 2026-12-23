@@ -225,7 +225,7 @@ async function completedRunCount(runsRoot) {
 
 /**
  * Blind implementation review trigger, computed from evaluation results:
- *   iffy     - stage 3 REWORK, stage 5 FINDINGS or stage 7 FAIL occurred, any
+ *   iffy     - stage 3 REWORK, stage 5 FINDINGS/PLAN_DRIFT or stage 7 FAIL occurred, any
  *              finding was recorded, or any watch irregularity W-xx was raised;
  *   periodic - every Nth completed run (blindReviewEvery, default 5).
  */
@@ -234,7 +234,7 @@ export async function blindReviewTriggers({ paths, after, every = 5 }) {
   const events = Array.isArray(after?.events) ? after.events : [];
   const iffyEvent = events.some((event) => event && (
     (event.action === 'loop' && [3, 5, 7].includes(Number(event.stage)))
-    || (event.action === 'verdict' && ['REWORK', 'FINDINGS', 'FAIL'].includes(String(event.verdict || '').toUpperCase()))
+    || (event.action === 'verdict' && ['REWORK', 'FINDINGS', 'PLAN_DRIFT', 'FAIL'].includes(String(event.verdict || '').toUpperCase()))
   ));
   const findings = Array.isArray(after?.findings) ? after.findings : [];
   const watchIds = watchIrregularityIdsFromRun(paths);

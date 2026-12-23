@@ -180,6 +180,43 @@ test('stage 5 FINDINGS loops through stage 6 fix (watcher sidecar watches again)
   assert.equal(implFinding.disposition, 'fixed');
 });
 
+test('stage 5 PLAN_DRIFT returns to stage 3, requires an amended plan, then continues', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'plan-drift-review');
+  const finding = { id: 'F-21', severity: 'critical', requirement: 'R-31', summary: 'Approved plan framing does not match the installed runtime' };
+  const harness = createFakeHarness({ verdicts: { '5': ['PLAN_DRIFT', 'PASS'] }, findings: { '5': [finding] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Plan drift from review', harness });
+  assert.equal(result.status, 'done');
+  assert.deepEqual(builderCalls(harness), [1, 2, 3, 4, 5, 3, 4, 5, 7]);
+  const summary = ws.state.show('plan-drift-review');
+  assert.equal(summary.run.status, 'done');
+  assert.equal(summary.run.repair_attempt || 0, 0, 'PLAN_DRIFT is not an implementation repair cycle');
+  const driftLoops = summary.events.filter((e) => e.action === 'loop' && e.stage === 5 && e.verdict === 'PLAN_DRIFT');
+  assert.equal(driftLoops.length, 1);
+  const approves = summary.events.filter((e) => e.action === 'approve' && e.stage === 3);
+  assert.equal(approves.length, 2, 'the amended plan got a fresh approval');
+  const plan = await ws.readJson('02-plan.json');
+  assert.equal(plan.planDriftAmendment, 'Fake evaluator amended the plan after stage 5 PLAN_DRIFT.');
+  const handoff = await ws.readJson('approved-plan-handoff.json');
+  const newHash = createHash('sha256').update(await fs.readFile(pathsFor(ws).artifact(2))).digest('hex');
+  assert.equal(handoff.planHash, newHash);
+  assert.equal(summary.run.plan_hash, newHash);
+  assert.match(await ws.read('stage-5.prompt.md'), /PLAN_DRIFT/);
+});
+
+test('stage 5 PLAN_DRIFT without findings is rejected', { timeout: 60_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'plan-drift-no-findings');
+  const harness = createFakeHarness({
+    verdicts: { '5': ['PLAN_DRIFT'] },
+    verdictFindings: { '5': [] },
+  });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Plan drift missing findings', harness, workerRetries: 0 });
+  assert.equal(result.status, 'worker_failed');
+  assert.equal(result.stage, 5);
+  const rejected = (await ws.readLog()).filter((e) => e.type === 'invalid_verdict');
+  assert.equal(rejected.length, 1);
+  assert.match(rejected[0].message, /PLAN_DRIFT requires at least one finding/);
+});
+
 test('stage 7 FAIL loops through stage 6 fix and stage 5 re-review before passing', { timeout: 120_000 }, async (t) => {
   const ws = await makeWorkspace(t, 'verify-fail-run');
   const harness = createFakeHarness({ verdicts: { '7': ['FAIL', 'PASS'] }, findings: { '7': [{ id: 'F-3', severity: 'high', summary: 'Verification command failed' }] } });

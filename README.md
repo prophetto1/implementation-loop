@@ -67,6 +67,7 @@ Scripted fake runs can exercise the loop-back paths:
 
 ```json
 { "verdicts": { "3": ["REWORK", "APPROVED"], "5": ["FINDINGS", "PASS"], "7": ["FAIL", "PASS"] } }
+{ "verdicts": { "5": ["PLAN_DRIFT", "PASS"] } }
 ```
 
 ```bash
@@ -115,6 +116,7 @@ Every stage contract in `contracts/` carries the full JSON Schema and a complete
 - Artifact guardrails check required sections/fields; rejected output is re-dispatched with the failure list appended to the next prompt (auto-repair), up to `workerRetries`.
 - The builder gets two plan trials (stage 2 attempts 1 and 2). A second stage-3 `REWORK` routes the plan to the **finalization pass** (stage 3 attempt 3): `REWORK` is no longer accepted there, and the evaluator finalizes the plan itself (editing `02-plan.json` to close the remaining findings and coverage gaps) and returns `APPROVED`. The finalized plan goes back to the builder for a cursory check before implementation starts; `finalizedBy: "evaluator"` is recorded in `approved-plan-handoff.json`.
 - Implementation repair cycles are capped at 5; stage 7 `PASS` is the only path to `done`.
+- Stage 5 `PLAN_DRIFT` is for a plan-reality gap the builder cannot repair against the approved hash. It clears the approval and returns the run to stage 3; reapproval requires an amended `02-plan.json`.
 
 ## Configuration
 

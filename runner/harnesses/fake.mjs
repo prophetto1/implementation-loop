@@ -9,6 +9,7 @@
  * A plan object scripts verdicts per stage (arrays are consumed in order, the
  * last entry repeats):
  *   { "3": ["REWORK", "APPROVED"], "5": ["FINDINGS", "PASS"], "7": ["PASS"] }
+ *   { "5": ["PLAN_DRIFT", "PASS"] }  returns to stage 3; the fake evaluator amends 02-plan.json
  * Defaults when a stage is not scripted: APPROVED for stage 3, PASS for stages
  * 5 and 7, DONE for the rest. Optional:
  *   invalidAttempts  (e.g. { "3": 1 })   writes one malformed output JSON first.
@@ -156,9 +157,9 @@ export function buildStubArtifact({
   const allRefs = [...new Set((allFindings || []).map(findingRef).filter(Boolean))];
   const wIds = watchIds.length ? watchIds : (runDir ? watchIdsFromRun(runDir) : []);
   const planHash = planHashFromRun(runDir) || '0'.repeat(64);
-  const normalizedFindings = Array.isArray(findings) && findings.length
+  const normalizedFindings = Array.isArray(findings)
     ? findings.map((f) => normalizeFinding(f))
-    : (['REWORK', 'FINDINGS', 'FAIL'].includes(v) ? [normalizeFinding(DEFAULT_FINDING, { observed: `${v} finding for stage ${stageNo} (fake worker)` })] : []);
+    : (['REWORK', 'FINDINGS', 'FAIL', 'PLAN_DRIFT'].includes(v) ? [normalizeFinding(DEFAULT_FINDING, { observed: `${v} finding for stage ${stageNo} (fake worker)` })] : []);
 
   const base = {
     stage: stageNo,
@@ -376,7 +377,7 @@ export function createFakeHarness(plan = {}, { silent = true } = {}) {
   const findingsFor = (stage, verdict) => {
     const forced = plan.verdictFindings?.[stage];
     if (forced) return forced;
-    if (!['REWORK', 'FINDINGS', 'FAIL'].includes(verdict)) return undefined;
+    if (!['REWORK', 'FINDINGS', 'FAIL', 'PLAN_DRIFT'].includes(verdict)) return undefined;
     const configured = plan.findings?.[stage];
     if (configured) return configured;
     const fallback = plan.findings?.default ?? null;
@@ -437,6 +438,18 @@ export function createFakeHarness(plan = {}, { silent = true } = {}) {
       const reqIds = requirementIds.length ? requirementIds : (stageOneReqIds.length ? stageOneReqIds : ['R-01']);
       const verdictFindings = findingsFor(stage, verdict);
       await fs.mkdir(runDir, { recursive: true });
+      if (stage === 3 && String(verdict).toUpperCase() === 'APPROVED') {
+        const priorReview = readRunJson(runDir, '05-implementation-review.json');
+        if (priorReview && String(priorReview.verdict || '').toUpperCase() === 'PLAN_DRIFT') {
+          const planPath = path.join(runDir, '02-plan.json');
+          try {
+            const planDoc = JSON.parse((await fs.readFile(planPath, 'utf8')).replace(/^\uFEFF/, ''));
+            planDoc.revision = Number(planDoc.revision || 1) + 1;
+            planDoc.planDriftAmendment = 'Fake evaluator amended the plan after stage 5 PLAN_DRIFT.';
+            await fs.writeFile(planPath, JSON.stringify(planDoc, null, 2) + '\n', 'utf8');
+          } catch { /* plan missing; stage 3 guardrails will reject */ }
+        }
+      }
       if ((brokenArtifactsLeft[key] || 0) > 0) {
         brokenArtifactsLeft[key] -= 1;
         const { skill: stageSkill, ...meta } = STAGES[stage] || {};

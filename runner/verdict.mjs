@@ -6,7 +6,7 @@
  * This module checks the envelope semantics and the substantive evaluation
  * rules (from contracts/03-plan-review.json, contracts/05-implementation-review.json,
  * contracts/07-verification.json and verdict.schema.json):
- *   - verdict is one of the stage's allowed verdicts; REWORK/FINDINGS need at least one finding;
+ *   - verdict is one of the stage's allowed verdicts; REWORK/FINDINGS/PLAN_DRIFT need at least one finding;
  *   - a positive verdict (3 APPROVED, 5 PASS, 7 PASS) is rejected when any
  *     critical/high finding is open, coverage has a missing/partial row, or a
  *     prior finding is not_addressed;
@@ -182,7 +182,7 @@ export function validateStageOutput(raw, { stage, runId, skill, allowed = STAGE_
     const hasDetail = isNonEmptyString(finding.observed) && isNonEmptyString(finding.requiredChange);
     if (!isNonEmptyString(finding.summary) && !hasDetail) errors.push(`finding[${index}] needs observed and requiredChange`);
   });
-  if ((verdict === 'REWORK' || verdict === 'FINDINGS') && findings.length === 0) {
+  if ((verdict === 'REWORK' || verdict === 'FINDINGS' || verdict === 'PLAN_DRIFT') && findings.length === 0) {
     errors.push(`${verdict} requires at least one finding`);
   }
 

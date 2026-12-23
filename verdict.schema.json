@@ -9,12 +9,12 @@
     "stage": { "type": "integer", "minimum": 1, "maximum": 7 },
     "runId": { "type": "string", "minLength": 1 },
     "skill": { "type": "string", "minLength": 1 },
-    "verdict": { "type": "string", "enum": ["DONE", "APPROVED", "REWORK", "PASS", "FINDINGS", "FAIL"] },
+    "verdict": { "type": "string", "enum": ["DONE", "APPROVED", "REWORK", "PASS", "FINDINGS", "PLAN_DRIFT", "FAIL"] },
     "note": { "type": "string", "minLength": 1, "description": "one-line summary" },
     "findings": {
       "type": "array",
       "items": { "$ref": "contracts/findings.schema.json" },
-      "description": "findings for this stage; REWORK and FINDINGS require at least one; FAIL is expected to include findings"
+      "description": "findings for this stage; REWORK, FINDINGS and PLAN_DRIFT require at least one; FAIL is expected to include findings"
     }
   }
 }

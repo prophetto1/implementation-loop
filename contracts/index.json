@@ -63,7 +63,7 @@
       "file": "contracts/05-implementation-review.json",
       "writer": "Evaluator (stage 5)",
       "artifact": "05-implementation-review.json",
-      "verdictRule": "PASS / FINDINGS ? by rule, not by feel"
+      "verdictRule": "PASS / FINDINGS / PLAN_DRIFT ? by rule, not by feel"
     },
     {
       "contract": 5,

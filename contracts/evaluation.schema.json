@@ -15,7 +15,7 @@
         "role": { "type": "string", "enum": ["plan-evaluator-approver", "implementation-evaluator"] }
       }
     },
-    "verdict": { "type": "string", "enum": ["APPROVED", "REWORK", "PASS", "FINDINGS"] },
+    "verdict": { "type": "string", "enum": ["APPROVED", "REWORK", "PASS", "FINDINGS", "PLAN_DRIFT"] },
     "planHash": { "type": "string", "pattern": "^[a-f0-9]{64}$", "description": "sha256 of 02-plan.json reviewed" },
     "coverage": {
       "type": "array",

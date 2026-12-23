@@ -37,7 +37,7 @@
       {
         "name": "verdict",
         "required": true,
-        "rule": "one of the stage verdicts in its contract: 1/2/4/6 DONE; 3 APPROVED|REWORK; 5 PASS|FINDINGS; 7 PASS|FAIL"
+        "rule": "one of the stage verdicts in its contract: 1/2/4/6 DONE; 3 APPROVED|REWORK; 5 PASS|FINDINGS|PLAN_DRIFT; 7 PASS|FAIL"
       },
       {
         "name": "note",
@@ -47,7 +47,7 @@
       {
         "name": "findings",
         "required": true,
-        "rule": "array of finding objects (may be empty); REWORK and FINDINGS require at least one; FAIL is expected to include findings; each finding follows contracts/findings.schema.json"
+        "rule": "array of finding objects (may be empty); REWORK, FINDINGS and PLAN_DRIFT require at least one; FAIL is expected to include findings; each finding follows contracts/findings.schema.json"
       }
     ],
     "watchtower": {

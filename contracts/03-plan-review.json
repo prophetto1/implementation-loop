@@ -30,6 +30,7 @@
     "A worker cannot change a verdict to a softer one; the runner re-validates the output JSON and rejects an APPROVED verdict that violates the rule.",
     "The evaluation object inside this output JSON follows contracts/evaluation.schema.json; findings follow contracts/findings.schema.json; verdict, note and findings are the top-level envelope fields and the evaluation verdict must agree with the top-level verdict.",
     "The APPROVED approval record carries the approved plan hash sha256(02-plan.json); any material change to the plan invalidates the approval.",
+    "After stage 5 PLAN_DRIFT the previous approval is cleared. Stage 3 must amend 02-plan.json so the new sha256 differs from the drifted hash, then APPROVE the amended plan.",
     "No style blocking: naming, formatting and layout preferences without a functional or technical consequence never cause a failed verdict."
   ],
   "schema": {

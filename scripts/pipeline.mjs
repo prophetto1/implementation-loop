@@ -9,6 +9,7 @@
  *     3 APPROVED -> 4 implementation (approval recorded: approved_by + plan hash)
  *   4 implementation (builder; watcher sidecar observes -> 04-watch.json) -> 5 implementation evaluation (evaluator)
  *     5 FINDINGS -> 6 findings remediation (builder; watcher sidecar observes -> 06-watch.json) -> 5 retest
+ *     5 PLAN_DRIFT -> 3 (approval cleared; the evaluator amends the plan and approves a new revision) -> 4 -> 5
  *     5 PASS -> 7 verification (verifier) -> FAIL -> 6 -> 5 -> 7 ; PASS -> done
  *
  * No owner gate: stage 3 (skill: evaluating-plan-before-implementation) is the
@@ -23,7 +24,7 @@
  *   node scripts/pipeline.mjs show <run-id>
  *
  * Verdicts: stage 1/2/4/6 accept DONE (or any verdict); stage 3 APPROVED|REWORK;
- * stage 5 PASS|FINDINGS; stage 7 PASS|FAIL.
+ * stage 5 PASS|FINDINGS|PLAN_DRIFT; stage 7 PASS|FAIL.
  */
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -174,6 +175,16 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
       return go(7);
     }
     addFindings(db, { runId: run.id, stage: 5, findings: findings || [], at: now });
+    if (verdictUp === 'PLAN_DRIFT') {
+      // The approved plan cannot be satisfied as written: clear the approval and
+      // return to stage 3 so the plan is amended and re-approved. Not an
+      // implementation repair cycle, so repair_attempt is unchanged.
+      record('loop', 5, 3);
+      updateRun(db, run.id, {
+        stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, updated_at: now,
+      });
+      return { ...run, stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null };
+    }
     record('loop', 5, 6);
     return repairCap(5, 6);
   }
