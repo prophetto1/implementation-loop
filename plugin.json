@@ -75,7 +75,8 @@
     "runner/harnesses/command.mjs",
     "runner/harnesses/launcher.mjs",
     "runner/message.mjs",
-    "runner/room.mjs"
+    "runner/room.mjs",
+    "runner/timeline.mjs"
   ],
   "hooks": [
     "hooks/on-stage.mjs"

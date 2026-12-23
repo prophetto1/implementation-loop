@@ -15,6 +15,7 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { openPipelineDb, SCHEMA_VERSION } from '../../scripts/pipeline-db.mjs';
 import { existsSync } from 'node:fs';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -28,6 +29,7 @@ import { loadStageContract, loadWatchtowerContract, stageNumbers } from '../cont
 import { POSITIVE_VERDICT, EVALUATION_STAGES } from '../verdict.mjs';
 import { createFakeHarness, buildStubArtifact, buildWatchArtifact } from '../harnesses/fake.mjs';
 import { createCommandHarness } from '../harnesses/command.mjs';
+import { buildTimeline, writeRunDocs, renderTimelineMarkdown, formatDuration } from '../timeline.mjs';
 
 const SKILLS_ROOT = path.resolve(PLUGIN_ROOT, 'skills');
 const STATE_SCRIPT = path.join(PLUGIN_ROOT, 'scripts', 'pipeline.mjs');
@@ -792,6 +794,66 @@ test('a lost approved-plan handoff is recreated from stored approval evidence on
   const handoff = await ws.readJson('approved-plan-handoff.json');
   assert.equal(handoff.planHash, approvedRun.run.plan_hash);
   assert.equal(handoff.runId, 'handoff-lost');
+});
+
+test('runner writes a living timeline journal (timeline.json, timeline.html, JOURNAL.md) with per-stage durations', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'journal-run');
+  const harness = createFakeHarness({});
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Journal run', harness });
+  assert.equal(result.status, 'done');
+  // The fake harness resolves in milliseconds, so writeRunDocs refreshes on every event;
+  // force one final refresh to be sure all three files exist for the finished run.
+  const timeline = writeRunDocs('journal-run', { runsRoot: ws.runsRoot });
+  assert.equal(timeline.status, 'done');
+  // A clean run visits 1,2,3,4,5,7 — stage 6 only runs on findings — and the
+  // watchtower sidecar is dispatched alongside stage 4 only.
+  assert.equal(timeline.segments.length, 6);
+  assert.deepEqual(timeline.segments.map((s) => s.stage), [1, 2, 3, 4, 5, 7]);
+  for (const seg of timeline.segments) {
+    assert.ok(seg.start && seg.end, `stage ${seg.stage} has start and end`);
+    assert.ok(seg.durationMs >= 0, `stage ${seg.stage} has a duration`);
+  }
+  assert.equal(timeline.sidecars.filter((s) => s.kind === 'watchtower').length, 1, 'watchtower sidecar alongside stage 4');
+  assert.ok(timeline.events.some((e) => e.type === 'stage_enter'), 'stage_enter events record dispatch starts');
+  assert.ok(timeline.totals.wallMs >= timeline.totals.stageMs - 50, 'wall time covers stage time');
+  const journal = await ws.read('JOURNAL.md');
+  assert.match(journal, /## Stages/);
+  assert.match(journal, /## Sidecars/);
+  assert.match(journal, /## Event log/);
+  const html = await ws.read('timeline.html');
+  assert.match(html, /Implementation Loop — journal-run/);
+  assert.match(html, /setInterval\(tick, 1000\)/);
+  assert.match(html, /<h2>Event log<\/h2>/);
+  const onDisk = await ws.readJson('timeline.json');
+  assert.equal(onDisk.runId, 'journal-run');
+  assert.match(renderTimelineMarkdown(timeline), /\| 7 \| Verification \|/);
+  assert.equal(formatDuration(0), '0s');
+});
+
+test('timeline stage_enter start supersedes the transition timestamp and resume-safe regeneration is stable', () => {
+  // buildTimeline is pure over notifications.log; exercise it on a temp dir.
+  const dir = path.join(os.tmpdir(), `timeline-fixture-${Date.now()}`);
+  const runDir = path.join(dir, 'r1');
+  fsSync.mkdirSync(runDir, { recursive: true });
+  const lines = [
+    { at: '2026-01-01T00:00:00.000Z', type: 'run_created', runId: 'r1', stage: 1, message: 'Run r1 created at stage 1 (x)' },
+    { at: '2026-01-01T00:00:05.000Z', type: 'stage_enter', runId: 'r1', stage: 1, message: 'stage 1 dispatch started (x, role builder, attempt 1)' },
+    { at: '2026-01-01T00:01:05.000Z', type: 'stage_transition', runId: 'r1', stage: 1, message: 'stage 1 DONE → stage 2 (active, attempt 1)' },
+    { at: '2026-01-01T00:01:07.000Z', type: 'stage_enter', runId: 'r1', stage: 2, message: 'stage 2 dispatch started (p, role builder, attempt 1)' },
+    { at: '2026-01-01T00:02:07.000Z', type: 'stage_transition', runId: 'r1', stage: 2, message: 'stage 2 DONE → stage 3 (done, attempt 1)' },
+    { at: '2026-01-01T00:02:09.000Z', type: 'done', runId: 'r1', stage: 3, message: 'Run r1 done — stage 7 PASS.' },
+  ];
+  fsSync.writeFileSync(path.join(runDir, 'notifications.log'), lines.map((l) => JSON.stringify(l)).join('\n') + '\n', 'utf8');
+  const timeline = buildTimeline('r1', { runsRoot: dir, now: Date.parse('2026-01-01T01:00:00.000Z') });
+  assert.equal(timeline.status, 'done');
+  assert.equal(timeline.segments.length, 2);
+  assert.equal(Date.parse(timeline.segments[0].start), Date.parse('2026-01-01T00:00:05.000Z'), 'stage 1 starts at stage_enter');
+  assert.equal(timeline.segments[0].durationMs, 60_000);
+  assert.equal(Date.parse(timeline.segments[1].start), Date.parse('2026-01-01T00:01:07.000Z'), 'stage 2 starts at stage_enter');
+  assert.equal(timeline.segments[1].durationMs, 60_000);
+  assert.equal(timeline.totals.wallMs, 122_000, 'wall runs from first stage start to the first terminal transition, not the later done notice');
+  assert.equal(timeline.events.length, 6);
+  fsSync.rmSync(dir, { recursive: true, force: true });
 });
 
 function pathsFor(ws) {

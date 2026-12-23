@@ -36,6 +36,7 @@ import { readStageOutputFile } from './verdict.mjs';
 import { validateArtifacts, validateWatchArtifact, validateBlindReviewArtifact } from './guardrails.mjs';
 import { dispatchStage, dispatchWatchStage, dispatchBlindReview } from './dispatch.mjs';
 import { appendRoomMessage } from './room.mjs';
+import { writeRunDocs } from './timeline.mjs';
 import { createNotifier, describeGate } from './gates.mjs';
 import { createFakeHarness } from './harnesses/fake.mjs';
 import { createCommandHarness } from './harnesses/command.mjs';
@@ -370,6 +371,11 @@ export async function runPipeline({
     return blindWorkers.get(role);
   };
   const notify = notifier || createNotifier({ logFile: paths.log, command: cfg.notifyCommand, quiet });
+  // Living documentation: refresh timeline.json / timeline.html / JOURNAL.md
+  // (durations per stage and sidecar, chronological event log) on every event.
+  const refreshDocs = () => {
+    try { writeRunDocs(runId, { runsRoot: path.dirname(paths.dir) }); } catch { /* documentation only; never block the pipeline */ }
+  };
 
   let summary;
   try {
@@ -379,6 +385,7 @@ export async function runPipeline({
       state.init(runId, { title, taskRef, sessionMode: cfg.sessionMode || null });
       summary = state.show(runId);
       notify.notify({ type: 'run_created', runId, stage: 1, message: `Run ${runId} created at stage 1 (${STAGES[1].skill})` });
+      refreshDocs();
     } else {
       throw error;
     }
@@ -392,6 +399,7 @@ export async function runPipeline({
     const run = summary.run;
     if (isGateStatus(run.status)) {
       notify.notify({ type: run.status, runId, stage: run.stage, message: describeGate(summary) });
+      refreshDocs();
       return { status: run.status, run, steps, summary, ...(blindReviewResult ? { blindReview: blindReviewResult } : {}) };
     }
 
@@ -406,6 +414,10 @@ export async function runPipeline({
     const skillDir = path.join(cfg.skillsRoot, meta.skill);
     const inputs = await existingInputs(paths, stage);
     const openFindings = openFindingsOf(summary);
+    // Exact dispatch start for the timeline: the segment between the previous
+    // transition and this event is small runner preflight time, not stage work.
+    notify.notify({ type: 'stage_enter', runId, stage, message: `stage ${stage} dispatch started (${meta.skill}, role ${meta.role}, attempt ${run.attempt})` });
+    refreshDocs();
 
     let accepted = null;
     let lastErrors = [];
@@ -480,6 +492,7 @@ export async function runPipeline({
               return { status: 'worker_failed', run, stage, errors: watchCheck.errors, steps, summary: state.show(runId) };
             }
             notify.notify({ type: 'watch_report', runId, stage, message: `stage ${stage} watchtower report accepted (${path.basename(paths.watch(stage))})` });
+            refreshDocs();
             // Telemetry: persist the watch report summary + W-xx rows (best effort; never blocks the run).
             try {
               state.recordWatch(runId, { stage, file: paths.watch(stage) });
@@ -548,6 +561,7 @@ export async function runPipeline({
       type: 'stage_transition', runId, stage,
       message: `stage ${stage} ${verdict.verdict} → stage ${after.run.stage} (${after.run.status}, attempt ${after.run.attempt})`,
     });
+    refreshDocs();
     // Runner notice in the in-run message room (members see it in their next turn).
     try {
       appendRoomMessage(paths.dir, {
@@ -591,6 +605,7 @@ export async function runPipeline({
             type: 'blind_review', runId,
             message: `blind review ${blocking ? 'flagged' : 'complete'}: ${blindResult.assessment} (trigger: ${reasons.join('+')}) — ${(blindResult.findings || []).length} finding(s)${(blindResult.findings || []).length ? ` [critical ${counts.critical}, significant ${counts.significant}, minor ${counts.minor}]` : ''}, saved to ${path.basename(paths.blindReview)}`,
           });
+          refreshDocs();
           // Telemetry: persist the blind review summary (best effort; never blocks the run).
           try {
             state.recordBlindReview(runId, { trigger: reasons, file: paths.blindReview });
@@ -608,6 +623,7 @@ export async function runPipeline({
 
   const finalSummary = state.show(runId);
   notify.notify({ type: 'max_steps', runId, message: `max steps (${cfg.maxSteps}) reached at stage ${finalSummary.run.stage}` });
+  refreshDocs();
   return { status: 'max_steps', run: finalSummary.run, steps, summary: finalSummary };
 }
 

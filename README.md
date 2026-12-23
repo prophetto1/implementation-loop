@@ -50,6 +50,13 @@ Artifacts land in `runs/demo-1/` (`01-requirements.json` … `07-verification.js
 node scripts/pipeline.mjs show demo-1 --db runs.db
 ```
 
+**Living run journal (durations per part).** The runner rewrites `timeline.json`, `timeline.html` and `JOURNAL.md` inside `runs/<run-id>/` on every stage enter, transition, watchtower report, blind review and gate event. The journal records each stage attempt's start/end/duration and verdict, sidecar (watchtower, blind review) timing, a chronological event log and an artifact snapshot. Regenerate or inspect it manually:
+
+```bash
+node runner/timeline.mjs demo-1 --write   # refresh timeline.json / timeline.html / JOURNAL.md
+node runner/timeline.mjs demo-1           # print the stage table to the terminal
+```
+
 Run the runner test suite:
 
 ```bash
