@@ -29,6 +29,7 @@ import { loadStageContract, loadWatchtowerContract, stageNumbers } from '../cont
 import { POSITIVE_VERDICT, EVALUATION_STAGES } from '../verdict.mjs';
 import { createFakeHarness, buildStubArtifact, buildWatchArtifact } from '../harnesses/fake.mjs';
 import { createCommandHarness } from '../harnesses/command.mjs';
+import { createLauncherHarness, launcherArgs, launcherFamily } from '../harnesses/launcher.mjs';
 import { buildTimeline, writeRunDocs, renderTimelineMarkdown, formatDuration } from '../timeline.mjs';
 
 const SKILLS_ROOT = path.resolve(PLUGIN_ROOT, 'skills');
@@ -949,6 +950,62 @@ test('the evaluator can finalize 02-plan.json itself on the finalization pass; t
   assert.equal(handoff.finalizedBy, 'evaluator');
   assert.ok(handoff.note.includes('evaluator finalized this plan itself'));
   assert.equal((await ws.readLog()).some((e) => e.type === 'invalid_artifact'), false, 'finalized plan passed the contract-2 re-validation');
+});
+
+test('launcher families: Hermes query-file captures session_id and resumes; stdin-print (Claude Code/Pax) uses --session-id/--resume with the prompt on stdin', { timeout: 60_000 }, async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'impl-loop-launcher-'));
+  const runDir = path.join(dir, 'run');
+  await fs.mkdir(runDir, { recursive: true });
+  const argsLog = path.join(dir, 'args.ndjson');
+  const script = path.join(dir, 'probe.mjs');
+  const cmd = path.join(dir, 'probe.cmd');
+  await fs.writeFile(script, `
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+let stdin = '';
+process.stdin.on('data', (c) => { stdin += c; });
+process.stdin.on('end', () => {
+  fs.appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify({ args, stdin }) + '\\n');
+  fs.writeFileSync(process.env.PIPELINE_ARTIFACT_FILE, '{}');
+  if (args.includes('--query-file')) process.stdout.write('session_id: local-test-abc123\\n');
+  process.stdout.write('ok\\n');
+});
+`, 'utf8');
+  await fs.writeFile(cmd, '@echo off\r\nnode "%~dp0probe.mjs" %*\r\n', 'utf8');
+  const promptPath = path.join(dir, 'prompt.md');
+  await fs.writeFile(promptPath, 'PROMPT BODY FOR TEST\n', 'utf8');
+  const artifactPath = path.join(dir, 'out.json');
+  const base = { stage: 4, runId: 'r1', attempt: 1, skill: 'executing-approved-plans', promptPath, artifactPath, runDir, allowedVerdicts: ['DONE'] };
+  const readArgs = async () => (await fs.readFile(argsLog, 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
+
+  // Hermes: query-file, captures session_id from output, resumes on the next dispatch.
+  const hermes = createLauncherHarness({ launcher: cmd, family: 'query-file', cwd: dir, extraArgs: ['--yolo', '-Q'], sessionKey: 'watcher' });
+  await hermes.dispatch(base);
+  let sessions = JSON.parse(await fs.readFile(path.join(runDir, 'sessions.json'), 'utf8'));
+  assert.equal(sessions.watcher.id, 'local-test-abc123');
+  assert.equal(sessions.watcher.harness, 'captured');
+  await hermes.dispatch(base);
+  let lines = await readArgs();
+  assert.deepEqual(lines[0].args, ['--query-file', promptPath, '--oneshot', '--yolo', '-Q']);
+  assert.deepEqual(lines[1].args, ['--resume', 'local-test-abc123', '--query-file', promptPath, '--oneshot', '--yolo', '-Q']);
+
+  // Claude Code / Pax: stdin-print, --session-id on first dispatch, --resume after.
+  const stdinH = createLauncherHarness({ launcher: cmd, family: 'stdin-print', cwd: dir, extraArgs: ['--permission-mode', 'bypassPermissions'], sessionKey: 'evaluator' });
+  await stdinH.dispatch({ ...base, stage: 5 });
+  sessions = JSON.parse(await fs.readFile(path.join(runDir, 'sessions.json'), 'utf8'));
+  const evaluatorId = sessions.evaluator.id;
+  assert.match(evaluatorId, /^[0-9a-f-]{36}$/);
+  await stdinH.dispatch({ ...base, stage: 5 });
+  lines = await readArgs();
+  assert.deepEqual(lines[2].args, ['--session-id', evaluatorId, '-p', '--permission-mode', 'bypassPermissions']);
+  assert.equal(lines[2].stdin, 'PROMPT BODY FOR TEST\n');
+  assert.deepEqual(lines[3].args, ['--resume', evaluatorId, '-p', '--permission-mode', 'bypassPermissions']);
+  assert.equal(lines[3].stdin, 'PROMPT BODY FOR TEST\n');
+
+  assert.equal(launcherFamily('hdsf', 'query-file'), 'query-file');
+  assert.deepEqual(launcherArgs('query-file', 'p.md', ['--yolo']), ['--query-file', 'p.md', '--oneshot', '--yolo']);
+  assert.deepEqual(launcherArgs('stdin-print', 'p.md', ['--permission-mode', 'bypassPermissions']), ['-p', '--permission-mode', 'bypassPermissions']);
+  await fs.rm(dir, { recursive: true, force: true });
 });
 
 function pathsFor(ws) {

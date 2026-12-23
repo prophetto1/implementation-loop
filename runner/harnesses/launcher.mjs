@@ -5,10 +5,13 @@
  * Each dispatch is a fresh headless process in the target working directory.
  * The worker profile's `family` selects the CLI argument shape:
  *   prompt-file   <launcher> --prompt-file <prompt> --permission-mode bypassPermissions --no-memory
- *                 (also supports session ids via --session-id / --resume)
+ *                 (Grok Build style; session ids via --session-id / --resume)
  *   query-file    <launcher> --query-file <prompt> --oneshot
- *   stdin-dash    <launcher> -p -            (prompt on stdin)
- *   stdin-print   <launcher> -p              (prompt on stdin)
+ *                 (Hermes style; first call has no session flag and the
+ *                 `session_id: ...` line in its output is captured into
+ *                 sessions.json, later calls pass --resume <id>)
+ *   stdin-dash    <launcher> -p -            (prompt on stdin; --session-id / --resume)
+ *   stdin-print   <launcher> -p              (prompt on stdin; --session-id / --resume)
  * stdout + stderr are logged to runs/<run-id>/stage-<N>.worker.log.
  */
 import fs from 'node:fs';
@@ -37,21 +40,53 @@ export function launcherArgs(family, promptPath, extraArgs = []) {
   return shape(promptPath, extraArgs);
 }
 
+// Families whose CLI accepts `--session-id <new uuid>` and `--resume <uuid>`.
+const UUID_SESSION_FAMILIES = new Set(['prompt-file', 'stdin-print', 'stdin-dash']);
+// Families whose CLI creates its own session id and prints `session_id: <id>`
+// (Hermes); the id is captured from the output and passed back with --resume.
+const CAPTURED_SESSION_FAMILIES = new Set(['query-file']);
+
+function readSessions(runDir) {
+  try { return JSON.parse(fs.readFileSync(path.join(runDir, 'sessions.json'), 'utf8')); } catch { return {}; }
+}
+function writeSessions(runDir, sessions) {
+  fs.writeFileSync(path.join(runDir, 'sessions.json'), JSON.stringify(sessions, null, 2) + '\n', 'utf8');
+}
+
 /** Read or create the session id for a session key under runs/<run-id>/sessions.json. */
-function promptSessionArgs(runDir, sessionKey, log) {
+function promptSessionArgs(runDir, sessionKey, log, cwd = process.cwd()) {
   if (!sessionKey) return [];
-  const file = path.join(runDir, 'sessions.json');
-  let sessions = {};
-  try { sessions = JSON.parse(fs.readFileSync(file, 'utf8')); } catch {}
+  const sessions = readSessions(runDir);
   if (sessions[sessionKey] && sessions[sessionKey].id) {
     log.write(`[launcher] resume session ${sessionKey} -> ${sessions[sessionKey].id}\n`);
     return ['--resume', sessions[sessionKey].id];
   }
   const id = randomUUID();
-  sessions[sessionKey] = { id, cwd: process.cwd(), startedAt: new Date().toISOString() };
-  fs.writeFileSync(file, JSON.stringify(sessions, null, 2) + '\n', 'utf8');
+  sessions[sessionKey] = { id, harness: 'uuid', cwd, startedAt: new Date().toISOString() };
+  writeSessions(runDir, sessions);
   log.write(`[launcher] new session ${sessionKey} -> ${id}\n`);
   return ['--session-id', id];
+}
+
+/** Hermes-style: resume with the stored id, or start plain and capture the id from output. */
+function capturedSessionArgs(runDir, sessionKey, log) {
+  if (!sessionKey) return [];
+  const sessions = readSessions(runDir);
+  if (sessions[sessionKey] && sessions[sessionKey].id) {
+    log.write(`[launcher] resume session ${sessionKey} -> ${sessions[sessionKey].id}\n`);
+    return ['--resume', sessions[sessionKey].id];
+  }
+  log.write(`[launcher] new session ${sessionKey} (id captured from launcher output)\n`);
+  return [];
+}
+
+function recordCapturedSession(runDir, sessionKey, id, log, cwd = process.cwd()) {
+  if (!sessionKey || !id) return;
+  const sessions = readSessions(runDir);
+  if (sessions[sessionKey] && sessions[sessionKey].id) return;
+  sessions[sessionKey] = { id, harness: 'captured', cwd, startedAt: new Date().toISOString() };
+  writeSessions(runDir, sessions);
+  log.write(`[launcher] captured session ${sessionKey} -> ${id}\n`);
 }
 
 export function createLauncherHarness({ launcher, family = null, cwd = process.cwd(), timeoutMs = 0, extraArgs = [], env = {}, sessionKey = null } = {}) {
@@ -65,7 +100,9 @@ export function createLauncherHarness({ launcher, family = null, cwd = process.c
       const logPath = path.join(runDir, blindReview ? 'blind-review.worker.log' : watch ? `stage-${stage}.watch.worker.log` : `stage-${stage}.worker.log`);
       const log = fs.createWriteStream(logPath, { flags: 'a' });
       log.write(`[launcher] ${launcher} (${fam})${sessionKey ? ' session ' + sessionKey : ''} · run ${runId} · stage ${stage} · attempt ${attempt} · skill ${skill}\n`);
-      const sessionArgs = fam === 'prompt-file' && sessionKey ? promptSessionArgs(runDir, sessionKey, log) : [];
+      let sessionArgs = [];
+      if (sessionKey && UUID_SESSION_FAMILIES.has(fam)) sessionArgs = promptSessionArgs(runDir, sessionKey, log, cwd);
+      else if (sessionKey && CAPTURED_SESSION_FAMILIES.has(fam)) sessionArgs = capturedSessionArgs(runDir, sessionKey, log);
       const args = [...sessionArgs, ...launcherArgs(fam, promptPath, extraArgs)];
       log.write(`[launcher] cwd ${cwd}\n[launcher] args ${args.map((a) => JSON.stringify(a)).join(' ')}\n`);
       let input = null;
@@ -103,11 +140,20 @@ export function createLauncherHarness({ launcher, family = null, cwd = process.c
             try { child.kill(); } catch {}
           }, timeoutMs);
         }
-        child.stdout.on('data', (chunk) => log.write(chunk));
-        child.stderr.on('data', (chunk) => log.write(chunk));
+        // Captured-session launchers (Hermes) print `session_id: <id>` in their
+        // output; keep the combined output so the id can be stored for resume.
+        let outputText = '';
+        const capture = CAPTURED_SESSION_FAMILIES.has(fam) && sessionKey;
+        child.stdout.on('data', (chunk) => { log.write(chunk); if (capture) outputText += chunk.toString(); });
+        child.stderr.on('data', (chunk) => { log.write(chunk); if (capture) outputText += chunk.toString(); });
         child.on('error', (error) => { if (timer) clearTimeout(timer); log.end(); reject(error); });
         child.on('exit', (code, signal) => {
           if (timer) clearTimeout(timer);
+          // Capture the printed session id before closing the log stream.
+          if (!timedOut && code === 0 && capture) {
+            const match = outputText.match(/session_id:\s*([A-Za-z0-9._-]+)/);
+            if (match) recordCapturedSession(runDir, sessionKey, match[1], log, cwd);
+          }
           log.write(`\n[launcher] exit ${code ?? signal ?? '?'}${timedOut ? ' (timeout)' : ''}\n`);
           log.end();
           if (timedOut) reject(new Error(`stage ${stage} worker ${launcher} timed out after ${timeoutMs}ms`));
