@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS runs (
@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS runs (
   status TEXT NOT NULL DEFAULT 'active',
   attempt INTEGER NOT NULL DEFAULT 1,
   repair_attempt INTEGER NOT NULL DEFAULT 0,
+  loop_variant TEXT NOT NULL DEFAULT 'type1',
+  back_attempts INTEGER NOT NULL DEFAULT 0,
   session_mode TEXT,
   plan_hash TEXT,
   approved_by TEXT,
@@ -97,6 +99,9 @@ function migrate(db) {
   ensureColumn(db, 'runs', 'session_mode', 'TEXT');
   ensureColumn(db, 'stage_events', 'artifact_sha256', 'TEXT');
   // v2 -> v3: watchtower + blind review telemetry tables are created by SCHEMA above.
+  // v3 -> v4: loop variant profile + shared back-edge attempt counter (Type 2).
+  ensureColumn(db, 'runs', 'loop_variant', "TEXT NOT NULL DEFAULT 'type1'");
+  ensureColumn(db, 'runs', 'back_attempts', 'INTEGER NOT NULL DEFAULT 0');
   const current = db.prepare('PRAGMA user_version').get().user_version;
   if (Number(current) < SCHEMA_VERSION) db.exec(`PRAGMA user_version = ${SCHEMA_VERSION};`);
 }
@@ -114,9 +119,9 @@ export function nowIso() {
   return new Date().toISOString();
 }
 
-export function createRun(db, { id, title, taskRef = null, sessionMode = null, at = nowIso() }) {
-  db.prepare('INSERT INTO runs (id, title, task_ref, stage, status, attempt, repair_attempt, session_mode, created_at, updated_at) VALUES (?, ?, ?, 1, ?, 1, 0, ?, ?, ?)')
-    .run(id, title, taskRef, 'active', sessionMode, at, at);
+export function createRun(db, { id, title, taskRef = null, sessionMode = null, variant = 'type1', at = nowIso() }) {
+  db.prepare('INSERT INTO runs (id, title, task_ref, stage, status, attempt, repair_attempt, loop_variant, back_attempts, session_mode, created_at, updated_at) VALUES (?, ?, ?, 1, ?, 1, 0, ?, 0, ?, ?, ?)')
+    .run(id, title, taskRef, 'active', variant, sessionMode, at, at);
   addEvent(db, { runId: id, stage: 1, action: 'enter', attempt: 1, at });
   return getRun(db, id);
 }
@@ -132,7 +137,7 @@ export function addEvent(db, { runId, stage, action, verdict = null, note = null
 }
 
 export function updateRun(db, id, fields) {
-  const allowed = ['stage', 'status', 'attempt', 'repair_attempt', 'session_mode', 'plan_hash', 'approved_by', 'approved_at', 'updated_at'];
+  const allowed = ['stage', 'status', 'attempt', 'repair_attempt', 'back_attempts', 'session_mode', 'plan_hash', 'approved_by', 'approved_at', 'updated_at'];
   const keys = Object.keys(fields).filter((k) => allowed.includes(k));
   if (!keys.length) return;
   const sets = keys.map((k) => `${k} = ?`).join(', ');

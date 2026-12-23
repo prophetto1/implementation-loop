@@ -57,6 +57,7 @@ export const STAGES = Object.fromEntries(stageNumbers().map((stage) => {
     output: contract.artifact,
     verdicts: Array.isArray(contract.verdicts) ? contract.verdicts : ['DONE'],
     role: contract.role,
+    terminal: Boolean(contract.terminal),
   }];
 }));
 
@@ -103,7 +104,7 @@ export function stageRole(stage) {
 }
 
 export function isGateStatus(status) {
-  return status === 'done' || status === 'stopped';
+  return status === 'done' || status === 'stopped' || status === 'briefed';
 }
 
 export function createRunPaths(runsRoot, runId) {

@@ -333,6 +333,60 @@ export function buildStubArtifact({
       notVerified: [],
       finalCounts: { passed: 29, failed: v === 'FAIL' ? 1 : 0, skipped: 0, unverified: 0 },
     };
+  } else if (stageNo === 8) {
+    const issueRefs = openRefs.length ? openRefs : ['F-01'];
+    payload = {
+      date: '2026-12-23',
+      title: `Closeout brief for ${runId} (fake Type 2 run)`,
+      loopVariant: 'type2',
+      endReason: {
+        code: 'attempt_budget_exhausted',
+        text: 'The bounded Type 2 loop spent its shared attempt budget; the run stopped and this closeout brief was written instead of another loop cycle.',
+        attemptsUsed: 2,
+        attemptBudget: 2,
+        lastStage: 5,
+        lastVerdict: 'FINDINGS',
+      },
+      summary: 'Fake closeout brief summary for the owner: what was delivered, what is still broken, why the loop stopped, and what the owner must decide next. '.repeat(3).trim(),
+      attemptHistory: [
+        { attempt: 1, stage: 5, event: 'FINDINGS', note: 'fake back edge 1 of 2 spent on a findings repair cycle' },
+        { attempt: 2, stage: 5, event: 'FINDINGS', note: 'fake back edge 2 of 2 spent; the next back edge would exceed the budget' },
+      ],
+      delivered: [
+        { item: 'Fake delivered capability', status: 'working', evidence: 'npm test -> 29/29 passed' },
+      ],
+      openIssues: issueRefs.map((ref) => ({
+        id: ref,
+        severity: 'medium',
+        disposition: 'open',
+        title: `Fake open issue ${ref} for the closeout brief`,
+        requirement: reqIds[0],
+        cause: 'Fake cause explaining why the issue is still open after the bounded loop stopped.',
+        evidence: 'fake worker evidence',
+        whatWasTried: 'Fake remediation attempt recorded by the fake worker.',
+        recommendedFix: 'Fake recommended fix for the owner to decide on.',
+        decisionNeeded: 'Fake owner decision: amend the plan or accept the limitation.',
+      })),
+      whatWentWell: [
+        'The fake worker produced contract-shaped brief output for the review.',
+        'Every open finding of the fake run is explained in openIssues.',
+      ],
+      whatWentBadly: [
+        'The fake run spent both back edges without reaching a PASS verdict.',
+      ],
+      lessons: [
+        'Fake lesson: keep the attempt budget visible in the closeout brief.',
+      ],
+      options: [
+        { option: 'Amend and rerun', description: 'Amend the plan for the open issue and rerun the bounded loop.', consequences: 'One more bounded run with the same attempt budget.', recommended: true },
+      ],
+      evidence: [
+        { claim: 'The fake brief lists every open finding with evidence', evidence: 'fake worker evidence' },
+      ],
+      artifacts: [
+        { path: 'runs/<run-id>/05-implementation-review.json', label: 'Last implementation review' },
+      ],
+    };
   } else {
     throw new Error(`unknown stage ${stageNo}`);
   }

@@ -217,6 +217,46 @@ test('stage 5 PLAN_DRIFT without findings is rejected', { timeout: 60_000 }, asy
   assert.match(rejected[0].message, /PLAN_DRIFT requires at least one finding/);
 });
 
+test('Type 2 variant: shared attempt budget of 2 ends the loop with a Closeout Brief (stage 8)', { timeout: 180_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'type2-brief');
+  const harness = createFakeHarness({ verdicts: { '5': ['FINDINGS', 'FINDINGS', 'FINDINGS'] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Type 2 bounded run', harness, variant: 'type2' });
+  assert.equal(result.status, 'briefed');
+  assert.deepEqual(builderCalls(harness), [1, 2, 3, 4, 5, 6, 5, 6, 5, 8]);
+  const summary = ws.state.show('type2-brief');
+  assert.equal(summary.run.status, 'briefed');
+  assert.equal(summary.run.loop_variant, 'type2');
+  assert.equal(summary.run.back_attempts, 3, 'the third back edge exceeded the budget of 2 and entered the brief');
+  assert.equal(summary.run.repair_attempt || 0, 0, 'Type 2 counts back edges instead of repair_attempt');
+  const backLoops = summary.events.filter((e) => e.action === 'loop' && e.stage === 5);
+  assert.equal(backLoops.length, 3);
+  assert.equal(backLoops[0].verdict, 'FINDINGS');
+  const brief = await ws.readJson('08-closeout-brief.json');
+  assert.equal(brief.stage, 8);
+  assert.equal(brief.loopVariant, 'type2');
+  assert.equal(brief.endReason.code, 'attempt_budget_exhausted');
+  assert.ok(brief.openIssues.length >= 1, 'the open findings are explained in the brief');
+  assert.equal(summary.events.filter((e) => e.action === 'done' && e.stage === 8).length, 1);
+  assert.match(await ws.read('stage-8.prompt.md'), /writing-closeout-brief/);
+  assert.match(await ws.read('stage-8.prompt.md'), /08-closeout-brief\.json/);
+});
+
+test('Type 2 variant: PLAN_DRIFT back edges count against the same budget and end in the brief', { timeout: 240_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'type2-drift-budget');
+  const finding = { id: 'F-31', severity: 'critical', requirement: 'R-01', summary: 'Approved plan cannot be satisfied as written' };
+  const harness = createFakeHarness({ verdicts: { '5': ['PLAN_DRIFT', 'PLAN_DRIFT', 'PLAN_DRIFT'] }, findings: { '5': [finding] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Type 2 drift budget', harness, variant: 'type2' });
+  assert.equal(result.status, 'briefed');
+  assert.deepEqual(builderCalls(harness), [1, 2, 3, 4, 5, 3, 4, 5, 3, 4, 5, 8]);
+  const summary = ws.state.show('type2-drift-budget');
+  assert.equal(summary.run.back_attempts, 3);
+  const approves = summary.events.filter((e) => e.action === 'approve' && e.stage === 3);
+  assert.equal(approves.length, 3, 'both drift amendments were re-approved before the budget was spent');
+  const brief = await ws.readJson('08-closeout-brief.json');
+  assert.equal(brief.endReason.lastStage, 5);
+  assert.equal(brief.endReason.code, 'attempt_budget_exhausted');
+});
+
 test('stage 7 FAIL loops through stage 6 fix and stage 5 re-review before passing', { timeout: 120_000 }, async (t) => {
   const ws = await makeWorkspace(t, 'verify-fail-run');
   const harness = createFakeHarness({ verdicts: { '7': ['FAIL', 'PASS'] }, findings: { '7': [{ id: 'F-3', severity: 'high', summary: 'Verification command failed' }] } });
@@ -549,7 +589,7 @@ test('JSON stage contracts are the single source of truth for runner metadata, r
   for (const file of manifest.contracts) assert.equal(existsSync(path.join(PLUGIN_ROOT, file)), true, `${file} exists`);
   const contractFiles = await fs.readdir(path.join(PLUGIN_ROOT, 'contracts'));
   assert.ok(!contractFiles.some((name) => name.endsWith('.md')), 'no Markdown contract files remain');
-  assert.deepEqual(stageNumbers(), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(stageNumbers(), [1, 2, 3, 4, 5, 6, 7, 8]);
   for (const stage of stageNumbers()) {
     const { contract } = loadStageContract(stage);
     assert.deepEqual([contract.skill, contract.artifact, contract.verdicts, contract.role], [STAGES[stage].skill, STAGES[stage].output, STAGES[stage].verdicts, STAGES[stage].role]);

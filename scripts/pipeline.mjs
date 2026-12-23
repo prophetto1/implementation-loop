@@ -36,7 +36,41 @@ import { MAX_PLAN_TRIALS, FINAL_PLAN_ATTEMPT } from '../runner/run-layout.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB = path.resolve(HERE, '..', 'runs.db');
+const VARIANTS_DIR = path.resolve(HERE, '..', 'variants');
 const MAX_REPAIR_ATTEMPTS = 5;  // implementation repair cycles (5 FINDINGS -> 6, 7 FAIL -> 6)
+
+/**
+ * Loop variants (variants/<id>/variant.json). Type 1 is the default loop.
+ * A variant with loop.attemptBudget runs a bounded loop: every post-approval
+ * back edge spends the shared budget and, when it is spent, the run enters
+ * the terminal stage (loop.terminalStage) and ends with loop.terminalStatus.
+ */
+const VARIANT_CACHE = new Map();
+function loadVariant(variantId) {
+  const id = variantId && String(variantId).trim() ? String(variantId).trim() : 'type1';
+  if (VARIANT_CACHE.has(id)) return VARIANT_CACHE.get(id);
+  let variant = { id: 'type1', title: 'Type 1 - standard loop', loop: null };
+  if (id !== 'type1') {
+    const file = path.join(VARIANTS_DIR, id, 'variant.json');
+    if (!fs.existsSync(file)) fail(`unknown loop variant "${id}" (expected type1 or a folder in ${VARIANTS_DIR})`);
+    let doc;
+    try { doc = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (error) { fail(`variant ${id} is not valid JSON: ${error.message}`); }
+    const loop = doc.loop && typeof doc.loop === 'object' ? doc.loop : {};
+    variant = {
+      id: doc.id || id,
+      title: doc.title || id,
+      loop: Number(loop.attemptBudget) > 0 && Number(loop.terminalStage) > 0
+        ? {
+          attemptBudget: Number(loop.attemptBudget),
+          terminalStage: Number(loop.terminalStage),
+          terminalStatus: typeof loop.terminalStatus === 'string' && loop.terminalStatus ? loop.terminalStatus : 'briefed',
+        }
+        : null,
+    };
+  }
+  VARIANT_CACHE.set(id, variant);
+  return variant;
+}
 // Plan rule: the builder gets MAX_PLAN_TRIALS plan trials (attempts 1 and 2).
 // If both are rejected (REWORK), the evaluator takes over on the finalization
 // pass (attempt 3): it finalizes the plan itself and must return APPROVED.
@@ -100,13 +134,16 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
   const now = nowIso();
   const stage = run.stage;
   const verdictUp = verdict ? String(verdict).toUpperCase() : 'DONE';
+  const variant = loadVariant(run.loop_variant);
+  const isType2 = Boolean(variant.loop);
+  const briefStage = isType2 ? variant.loop.terminalStage : null;
   const record = (action, fromStage, toStage, extra = {}) => {
     addEvent(db, { runId: run.id, stage: fromStage, action, verdict: verdictUp === 'DONE' ? null : verdictUp, note: note || null, artifact: artifact || null, artifactSha256: sha256OfFile(artifact), attempt: run.attempt, at: now });
     fireHook({ action, run: { ...run, stage: toStage === 'done' ? stage : toStage }, fromStage, toStage, verdict: verdictUp, note: note || null, ...extra });
   };
-  const go = (toStage, status = 'active', newAttempt = run.attempt, newRepair = run.repair_attempt || 0) => {
-    updateRun(db, run.id, { stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair, updated_at: now });
-    return { ...run, stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair };
+  const go = (toStage, status = 'active', newAttempt = run.attempt, newRepair = run.repair_attempt || 0, newBack = Number(run.back_attempts) || 0) => {
+    updateRun(db, run.id, { stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair, back_attempts: newBack, updated_at: now });
+    return { ...run, stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair, back_attempts: newBack };
   };
   const repairCap = (fromStage, toStage) => {
     const repair = (Number(run.repair_attempt) || 0) + 1;
@@ -116,9 +153,30 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
     }
     return go(toStage, 'active', run.attempt, repair);
   };
+  // Type 2 variant: the loop stops looping when the shared attempt budget is
+  // spent and enters the terminal Closeout Brief stage instead.
+  const toCloseoutBrief = (fromStage) => {
+    const used = (Number(run.back_attempts) || 0) + 1;
+    record('loop', fromStage, briefStage);
+    updateRun(db, run.id, { stage: briefStage, status: 'active', back_attempts: used, updated_at: now });
+    return { ...run, stage: briefStage, status: 'active', back_attempts: used };
+  };
+  // One post-approval back edge: Type 1 uses the repair cap (or a free
+  // PLAN_DRIFT return); Type 2 spends the shared attempt budget first.
+  const spendBackEdge = (fromStage, toStage, { repair = false } = {}) => {
+    if (!isType2) {
+      record('loop', fromStage, toStage);
+      return repair ? repairCap(fromStage, toStage) : go(toStage);
+    }
+    const used = (Number(run.back_attempts) || 0) + 1;
+    if (used > variant.loop.attemptBudget) return toCloseoutBrief(fromStage);
+    record('loop', fromStage, toStage);
+    return go(toStage, 'active', run.attempt, run.repair_attempt || 0, used);
+  };
 
   if (run.status === 'done') fail('run is already done');
   if (run.status === 'stopped') fail(`run is stopped (repair limit reached, cap ${MAX_REPAIR_ATTEMPTS})`);
+  if (run.status === variant.loop?.terminalStatus) fail(`run is already ${run.status}`);
   if (!STAGES[stage]) fail('unknown stage ' + stage);
 
   const stageVerdicts = STAGES[stage].verdicts || [];
@@ -179,14 +237,22 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
       // The approved plan cannot be satisfied as written: clear the approval and
       // return to stage 3 so the plan is amended and re-approved. Not an
       // implementation repair cycle, so repair_attempt is unchanged.
+      if (isType2) {
+        const used = (Number(run.back_attempts) || 0) + 1;
+        if (used > variant.loop.attemptBudget) return toCloseoutBrief(5);
+        record('loop', 5, 3);
+        updateRun(db, run.id, {
+          stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, back_attempts: used, updated_at: now,
+        });
+        return { ...run, stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, back_attempts: used };
+      }
       record('loop', 5, 3);
       updateRun(db, run.id, {
         stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, updated_at: now,
       });
       return { ...run, stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null };
     }
-    record('loop', 5, 6);
-    return repairCap(5, 6);
+    return spendBackEdge(5, 6, { repair: true });
   }
   if (stage === 6) {
     // Remediation addresses both implementation-evaluation (5) and verification (7) findings.
@@ -202,8 +268,13 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
     }
     // Stage 7 FAIL findings must be stored so stage 6 can see and address them.
     addFindings(db, { runId: run.id, stage: 7, findings: findings || [], at: now });
-    record('loop', 7, 6);
-    return repairCap(7, 6);
+    return spendBackEdge(7, 6, { repair: true });
+  }
+  if (isType2 && stage === briefStage) {
+    // Closeout Brief accepted: the Type 2 run ends here instead of looping again.
+    record('done', stage, 'done');
+    updateRun(db, run.id, { status: variant.loop.terminalStatus, updated_at: now });
+    return { ...run, status: variant.loop.terminalStatus };
   }
   fail('unhandled stage ' + stage);
 }
@@ -226,13 +297,16 @@ async function main() {
   if (command === 'init') {
     if (!runId) fail('init needs a run id');
     if (getRun(db, runId)) fail('run already exists: ' + runId);
+    const variantId = flags.variant && flags.variant !== true ? String(flags.variant).trim() : 'type1';
+    const variant = loadVariant(variantId);
     const run = createRun(db, {
       id: runId,
       title: flags.title && flags.title !== true ? String(flags.title) : runId,
       taskRef: flags.task && flags.task !== true ? String(flags.task) : null,
       sessionMode: flags['session-mode'] && flags['session-mode'] !== true ? String(flags['session-mode']) : null,
+      variant: variant.id,
     });
-    console.log(`run ${run.id} created at stage 1 (${STAGES[1].skill})`);
+    console.log(`run ${run.id} created at stage 1 (${STAGES[1].skill}) with loop variant ${variant.id}`);
     return;
   }
   const run = getRun(db, runId);
@@ -266,6 +340,24 @@ async function main() {
     const fromStage = Number(flags.from || run.stage);
     const note = flags.note && flags.note !== true ? String(flags.note) : 'approved plan changed after approval';
     const now = nowIso();
+    const variant = loadVariant(run.loop_variant);
+    if (variant.loop) {
+      // Type 2: drift is a back edge and spends the shared attempt budget.
+      const used = (Number(run.back_attempts) || 0) + 1;
+      if (used > variant.loop.attemptBudget) {
+        updateRun(db, run.id, {
+          stage: variant.loop.terminalStage, status: 'active', back_attempts: used,
+          plan_hash: null, approved_by: null, approved_at: null, updated_at: now,
+        });
+        addEvent(db, { runId: run.id, stage: fromStage, action: 'loop', note: `plan drift at stage ${fromStage}: attempt budget exhausted (${run.back_attempts}/${variant.loop.attemptBudget}) - closeout brief`, attempt: run.attempt, at: now });
+        console.log(`run ${run.id}: plan drift at stage ${fromStage} - attempt budget exhausted, closeout brief at stage ${variant.loop.terminalStage}`);
+        return;
+      }
+      updateRun(db, run.id, { stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, back_attempts: used, updated_at: now });
+      addEvent(db, { runId: run.id, stage: fromStage, action: 'gate', note, attempt: run.attempt, at: now });
+      console.log(`run ${run.id}: plan drift at stage ${fromStage} - approval cleared, returned to stage 3 (${note}); back edge ${used}/${variant.loop.attemptBudget}`);
+      return;
+    }
     updateRun(db, run.id, { stage: 3, status: 'active', plan_hash: null, approved_by: null, approved_at: null, updated_at: now });
     addEvent(db, { runId: run.id, stage: fromStage, action: 'gate', note, attempt: run.attempt, at: now });
     console.log(`run ${run.id}: plan drift at stage ${fromStage} - approval cleared, returned to stage 3 (${note})`);
@@ -288,6 +380,7 @@ async function main() {
     });
     if (next.status === 'done') console.log(`run ${run.id}: done`);
     else if (next.status === 'stopped') console.log(`run ${run.id}: stopped - repair limit (${MAX_REPAIR_ATTEMPTS}) reached`);
+    else if (next.status === 'briefed') console.log(`run ${run.id}: briefed - closeout brief accepted at stage ${next.stage}`);
     else console.log(`run ${run.id}: stage ${run.stage} -> ${next.stage} (${STAGES[next.stage].skill}) attempt ${next.attempt}`);
     return;
   }

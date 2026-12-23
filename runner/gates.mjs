@@ -18,6 +18,9 @@ export function describeGate(summary) {
   if (run.status === 'stopped') {
     return `Run ${run.id} stopped at stage ${run.stage} — repair limit reached (repair ${run.repair_attempt}, cap ${MAX_REPAIR_ATTEMPTS}). Needs attention.`;
   }
+  if (run.status === 'briefed') {
+    return `Run ${run.id} briefed — Type 2 attempt budget spent, closeout brief accepted at stage ${run.stage} (08-closeout-brief.json). Final artifacts in ${runDirHint}.`;
+  }
   return `Run ${run.id} status ${run.status} at stage ${run.stage} (attempt ${run.attempt}).`;
 }
 

@@ -1,0 +1,12 @@
+{
+  "id": "type2",
+  "title": "Type 2 - bounded loop with Closeout Brief",
+  "description": "Same seven numbered stages as Type 1. Every post-approval back edge (5 FINDINGS->6, 5 PLAN_DRIFT->3, 7 FAIL->6, and plan drift->3) counts against one shared budget of 2 attempts. When the budget is spent, the loop stops looping: the builder writes a contract-checked Closeout Brief (stage 8, 08-closeout-brief.json) and the run ends with status 'briefed'.",
+  "extends": "implementation-loop",
+  "loop": {
+    "attemptBudget": 2,
+    "countedEdges": ["5 FINDINGS -> 6", "5 PLAN_DRIFT -> 3", "7 FAIL -> 6", "plan drift -> 3"],
+    "terminalStage": 8,
+    "terminalStatus": "briefed"
+  }
+}

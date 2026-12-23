@@ -55,7 +55,8 @@
     "4": "builder",
     "5": "evaluator",
     "6": "builder",
-    "7": "verifier"
+    "7": "verifier",
+    "8": "builder"
   },
   "blindReview": {
     "profile": "blind-reviewer",

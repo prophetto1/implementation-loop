@@ -57,6 +57,7 @@ export const DEFAULT_CONFIG = {
   workerRetries: 2,
   blindReviewEvery: 5,
   sessionMode: '',
+  variant: '',
   notifyCommand: '',
   cwd: '',
   workerProfiles: {},
@@ -286,6 +287,10 @@ function planHandoffDocument(paths, run, planHash) {
  *     verified approval evidence.
  */
 async function ensurePlanIntegrity({ state, run, paths, notify }) {
+  // Terminal Closeout Brief (stage 8, Type 2) reports on a run that may have
+  // lost its approval on the last back edge, so the plan-approval preflight
+  // does not apply to it.
+  if (STAGES[run?.stage]?.terminal) return { ok: true };
   if (!run || run.status !== 'active' || Number(run.stage) < 4) return { ok: true };
   const approved = run.plan_hash || null;
   const current = sha256FileHex(paths.artifact(2));
@@ -328,7 +333,7 @@ export async function runPipeline({
   runId, title, taskRef = null,
   config = null, harness = null, plan = null, notifier = null,
   db = undefined, runsRoot = undefined, skillsRoot = undefined, stateScript = undefined,
-  maxSteps = undefined, workerRetries = undefined, blindReviewEvery = undefined, quiet = true,
+  maxSteps = undefined, workerRetries = undefined, blindReviewEvery = undefined, variant = undefined, quiet = true,
 }) {
   if (!runId) throw new Error('runPipeline needs a runId');
   const cfg = config || resolveConfig(null, {
@@ -339,6 +344,7 @@ export async function runPipeline({
     ...(maxSteps !== undefined ? { maxSteps } : {}),
     ...(workerRetries !== undefined ? { workerRetries } : {}),
     ...(blindReviewEvery !== undefined ? { blindReviewEvery } : {}),
+    ...(variant !== undefined ? { variant } : {}),
   });
   const paths = createRunPaths(cfg.runsRoot, runId);
   await paths.ensure();
@@ -390,7 +396,7 @@ export async function runPipeline({
     summary = state.show(runId);
   } catch (error) {
     if (title !== undefined) {
-      state.init(runId, { title, taskRef, sessionMode: cfg.sessionMode || null });
+      state.init(runId, { title, taskRef, sessionMode: cfg.sessionMode || null, variant: cfg.variant || null });
       summary = state.show(runId);
       notify.notify({ type: 'run_created', runId, stage: 1, message: `Run ${runId} created at stage 1 (${STAGES[1].skill})` });
       refreshDocs();
@@ -677,7 +683,7 @@ async function main() {
   const map = {
     db: 'db', 'runs-root': 'runsRoot', 'skills-root': 'skillsRoot', 'state-script': 'stateScript',
     harness: 'harness', command: 'command', 'fake-script': 'fakeScript', 'notify-command': 'notifyCommand',
-    task: 'taskRef', cwd: 'cwd',
+    task: 'taskRef', cwd: 'cwd', variant: 'variant',
   };
   for (const [flag, key] of Object.entries(map)) if (flags[flag] !== undefined && flags[flag] !== true) overrides[key] = flags[flag];
   if (flags['max-steps'] !== undefined) overrides.maxSteps = Number(flags['max-steps']);

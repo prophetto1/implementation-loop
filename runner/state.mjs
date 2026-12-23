@@ -22,11 +22,12 @@ export function createStateAdapter({ script, db }) {
     show(runId) {
       return JSON.parse(exec(['show', runId]));
     },
-    init(runId, { title, taskRef = null, sessionMode = null } = {}) {
+    init(runId, { title, taskRef = null, sessionMode = null, variant = null } = {}) {
       const args = ['init', runId];
       if (title) args.push('--title', String(title));
       if (taskRef) args.push('--task', String(taskRef));
       if (sessionMode) args.push('--session-mode', String(sessionMode));
+      if (variant) args.push('--variant', String(variant));
       return exec(args);
     },
     recordWatch(runId, { stage, file }) {

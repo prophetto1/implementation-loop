@@ -1,0 +1,230 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "implementation-loop/contracts/08-closeout-brief.json",
+  "contract": 8,
+  "id": "closeout-brief",
+  "title": "Closeout brief (Type 2 terminal report)",
+  "stage": 8,
+  "terminal": true,
+  "label": "Closeout brief",
+  "skill": "writing-closeout-brief",
+  "role": "builder",
+  "writer": "Builder (stage 8 terminal report, Type 2 variant only)",
+  "artifact": "08-closeout-brief.json",
+  "output": "runs/<run-id>/08-closeout-brief.json",
+  "verdicts": ["DONE"],
+  "verdictRule": "DONE when every open issue, what works, what went well, what went badly, the options and their evidence are filled in to the detail this contract requires.",
+  "appliesTo": "Type 2 runs only (variants/type2/variant.json: attemptBudget 2, terminalStage 8). Dispatched when a further numbered back edge would exceed the attempt budget: the loop stops looping and the builder writes this brief. The run then ends with status 'briefed'.",
+  "inputs": [
+    "00-run-brief.json",
+    "01-requirements.json",
+    "02-plan.json (with every plan revision)",
+    "03-plan-review.json",
+    "04-implementation.json and 04-watch.json",
+    "05-implementation-review.json",
+    "06-findings.json and 06-watch.json",
+    "07-verification.json when it exists",
+    "the open findings from the pipeline state"
+  ],
+  "rules": [
+    "This is the terminal report for the owner: write it for someone who will decide what to do next without reading the run folder.",
+    "Every open finding (F-xx) must appear in openIssues with its id, severity, requirement, root cause, evidence, what was tried, a recommended fix and the decision needed from the owner; nothing is silently dropped.",
+    "Evidence over claims: every delivered item carries evidence (file:line, command output, exact test counts); 'all tests pass' or vague statements are rejected.",
+    "What went well and what went badly are both required, specific and honest; lessons are generalizable to future runs and to the Implementation Loop itself.",
+    "Options are concrete courses of action with consequences; mark at most one as recommended.",
+    "No verdict on the work beyond this brief: DONE only; this stage never approves or rejects the job."
+  ],
+  "schema": {
+    "type": "object",
+    "required": [
+      "stage", "runId", "skill", "verdict", "note", "findings",
+      "date", "title", "loopVariant", "endReason", "summary", "attemptHistory",
+      "delivered", "openIssues", "whatWentWell", "whatWentBadly", "lessons",
+      "options", "evidence", "artifacts"
+    ],
+    "properties": {
+      "stage": { "type": "integer", "const": 8 },
+      "runId": { "type": "string", "minLength": 1 },
+      "skill": { "type": "string", "minLength": 1 },
+      "verdict": { "type": "string", "const": "DONE" },
+      "note": { "type": "string", "minLength": 1 },
+      "findings": { "type": "array", "items": { "type": "object" } },
+      "date": { "type": "string", "minLength": 1 },
+      "title": { "type": "string", "minLength": 10 },
+      "loopVariant": { "type": "string", "const": "type2" },
+      "endReason": {
+        "type": "object",
+        "required": ["code", "text", "attemptsUsed", "attemptBudget", "lastStage", "lastVerdict"],
+        "properties": {
+          "code": { "type": "string", "enum": ["attempt_budget_exhausted"] },
+          "text": { "type": "string", "minLength": 40 },
+          "attemptsUsed": { "type": "integer", "minimum": 0 },
+          "attemptBudget": { "type": "integer", "minimum": 1 },
+          "lastStage": { "type": "integer", "minimum": 1 },
+          "lastVerdict": { "type": "string", "minLength": 1 }
+        }
+      },
+      "summary": { "type": "string", "minLength": 300 },
+      "attemptHistory": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["attempt", "stage", "event", "note"],
+          "properties": {
+            "attempt": { "type": "integer", "minimum": 0 },
+            "stage": { "type": "integer", "minimum": 1 },
+            "event": { "type": "string", "minLength": 1 },
+            "note": { "type": "string", "minLength": 1 }
+          }
+        }
+      },
+      "delivered": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["item", "status", "evidence"],
+          "properties": {
+            "item": { "type": "string", "minLength": 1 },
+            "status": { "type": "string", "enum": ["working", "partial", "not_started"] },
+            "evidence": { "type": "string", "minLength": 5 }
+          }
+        }
+      },
+      "openIssues": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["id", "severity", "disposition", "title", "requirement", "cause", "evidence", "whatWasTried", "recommendedFix", "decisionNeeded"],
+          "properties": {
+            "id": { "type": "string", "pattern": "^[A-Za-z]+-[0-9]+$" },
+            "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+            "disposition": { "type": "string", "enum": ["open", "blocked", "deferred"] },
+            "title": { "type": "string", "minLength": 10 },
+            "requirement": { "type": "string", "minLength": 1 },
+            "cause": { "type": "string", "minLength": 20 },
+            "evidence": { "type": "string", "minLength": 5 },
+            "whatWasTried": { "type": "string", "minLength": 10 },
+            "recommendedFix": { "type": "string", "minLength": 10 },
+            "decisionNeeded": { "type": "string", "minLength": 10 }
+          }
+        }
+      },
+      "whatWentWell": { "type": "array", "minItems": 2, "items": { "type": "string", "minLength": 20 } },
+      "whatWentBadly": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 20 } },
+      "lessons": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 15 } },
+      "options": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["option", "description", "consequences", "recommended"],
+          "properties": {
+            "option": { "type": "string", "minLength": 1 },
+            "description": { "type": "string", "minLength": 20 },
+            "consequences": { "type": "string", "minLength": 10 },
+            "recommended": { "type": "boolean" }
+          }
+        }
+      },
+      "evidence": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["claim", "evidence"],
+          "properties": {
+            "claim": { "type": "string", "minLength": 10 },
+            "evidence": { "type": "string", "minLength": 5 }
+          }
+        }
+      },
+      "artifacts": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "object",
+          "required": ["path", "label"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  },
+  "checks": [
+    {
+      "type": "dispositionOpenFindings",
+      "field": "openIssues",
+      "key": "id",
+      "dispositions": ["open", "blocked", "deferred"],
+      "missingMessage": "open finding {ref} is not explained in openIssues",
+      "invalidMessage": "openIssues entry {ref} needs a disposition (open|blocked|deferred)"
+    }
+  ],
+  "example": {
+    "stage": 8,
+    "runId": "ac-99",
+    "skill": "writing-closeout-brief",
+    "verdict": "DONE",
+    "note": "Two-attempt budget spent at stage 5; closeout brief written for the owner.",
+    "findings": [],
+    "date": "2026-12-24",
+    "title": "AC-99 closeout brief - bounded Type 2 run stopped after two back edges",
+    "loopVariant": "type2",
+    "endReason": {
+      "code": "attempt_budget_exhausted",
+      "text": "Stage 5 returned FINDINGS in addition to the two earlier back edges (5->6 fixes); the shared attempt budget of 2 is spent, so the loop stopped and produced this brief instead of starting repair cycle 3.",
+      "attemptsUsed": 2,
+      "attemptBudget": 2,
+      "lastStage": 5,
+      "lastVerdict": "FINDINGS"
+    },
+    "summary": "Long-form summary (300+ characters) describing the job, what was delivered, what is still broken, why the loop stopped, and what the owner should decide next.",
+    "attemptHistory": [
+      { "attempt": 1, "stage": 5, "event": "FINDINGS", "note": "Stage 5 returned 2 findings (F-01 critical, F-02 high) and used back edge 1 of 2." },
+      { "attempt": 2, "stage": 5, "event": "FINDINGS", "note": "Stage 6 fixed F-01; stage 5 re-review found F-01 still failing and F-03 new; back edge 2 of 2 used." }
+    ],
+    "delivered": [
+      { "item": "Core parser module", "status": "working", "evidence": "src/parser.ts:1-120; npm test -> 41/41 passed" }
+    ],
+    "openIssues": [
+      {
+        "id": "F-01",
+        "severity": "critical",
+        "disposition": "open",
+        "title": "Hook never fires for print-mode sessions",
+        "requirement": "R-02",
+        "cause": "Print mode delivers the wake through the Stop poll continuation, not through the hook path the plan assumed.",
+        "evidence": "runs/ac-99/05-implementation-review.json F-01",
+        "whatWasTried": "Stage 6 added a fallback branch and retested once; the evaluation still reports the gap.",
+        "recommendedFix": "Amend the plan to adopt the Stop poll continuation protocol and update the hook contract and P-01.",
+        "decisionNeeded": "Owner chooses between amending the plan or accepting the limitation for this milestone."
+      }
+    ],
+    "whatWentWell": [
+      "The first three acceptance checks passed live with evidence on the first attempt.",
+      "The watchtower caught two unverified claims before the evaluator reviewed the work."
+    ],
+    "whatWentBadly": [
+      "The plan assumed a delivery path that does not exist in the installed runtime, costing two back edges."
+    ],
+    "lessons": [
+      "Probe the delivery path in a spike before the plan is approved."
+    ],
+    "options": [
+      { "option": "Amend and rerun", "description": "Re-enter planning with the Stop poll protocol and re-run the bounded loop.", "consequences": "One more plan revision and implementation pass.", "recommended": true },
+      { "option": "Accept and defer", "description": "Ship what works and record F-01 as a known limitation.", "consequences": "Acceptance check P-04 stays unmet.", "recommended": false }
+    ],
+    "evidence": [
+      { "claim": "Acceptance checks P-01 to P-03 passed live", "evidence": "runs/ac-99/04-implementation.json verification rows P-01, P-02, P-03" }
+    ],
+    "artifacts": [
+      { "path": "runs/ac-99/05-implementation-review.json", "label": "Last implementation review" },
+      { "path": "runs/ac-99/02-plan.json", "label": "Approved plan (latest revision)" }
+    ]
+  }
+}

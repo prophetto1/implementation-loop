@@ -1,8 +1,10 @@
 {
   "name": "implementation-loop",
   "title": "Implementation Loop",
-  "version": "0.14.0",
-  "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
+  "version": "0.15.0",
+  "author": "JWC agents",
+  "projects": ["jwc", "lia", "pdo"],
+  "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements â†’ plan â†’ plan review + approval â†’ implementation â†’ implementation evaluation â†’ fix findings â†’ verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
   "highlights": [
     {
       "label": "Builder",
@@ -22,7 +24,7 @@
     },
     {
       "label": "Orchestrator",
-      "text": "Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation — it loads no skill and reads no prompt file."
+      "text": "Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation â€” it loads no skill and reads no prompt file."
     },
     {
       "label": "Skills & audit",
@@ -41,11 +43,20 @@
     "contracts/05-implementation-review.json",
     "contracts/06-findings.json",
     "contracts/07-verification.json",
+    "contracts/08-closeout-brief.json",
     "contracts/watchtower.json",
     "contracts/blind-review.json",
     "contracts/machine.json",
     "contracts/findings.schema.json",
     "contracts/evaluation.schema.json"
+  ],
+  "variants": [
+    {
+      "id": "type2",
+      "title": "Type 2 - bounded loop with Closeout Brief",
+      "file": "variants/type2/variant.json",
+      "summary": "Shared budget of 2 back-edge attempts; when spent, stage 8 writes 08-closeout-brief.json and the run ends briefed."
+    }
   ],
   "skills": [
     "organizing-and-writing-requirements",
@@ -55,6 +66,7 @@
     "evaluating-implemented-plan",
     "addressing-evaluation-findings",
     "verification-before-completion",
+    "writing-closeout-brief",
     "watchtower",
     "blind-implementation-review"
   ],
@@ -252,6 +264,24 @@
             "title": "Verification"
           }
         ]
+      },
+      {
+        "stage": 8,
+        "label": "Closeout brief",
+        "skill": "writing-closeout-brief",
+        "output": "08-closeout-brief.json",
+        "role": "builder",
+        "terminal": true,
+        "variant": "type2",
+        "verdicts": [
+          "DONE"
+        ],
+        "contracts": [
+          {
+            "file": "contracts/08-closeout-brief.json",
+            "title": "Closeout brief"
+          }
+        ]
       }
     ],
     "edges": [
@@ -351,7 +381,7 @@
             "evaluator (3, 5)",
             "verifier (7)"
           ],
-          "note": "One continuous builder session, the read-only watchtower sidecar, one evaluator session and one verifier session — the default."
+          "note": "One continuous builder session, the read-only watchtower sidecar, one evaluator session and one verifier session â€” the default."
         },
         {
           "sessions": 3,
