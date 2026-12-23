@@ -4,7 +4,7 @@
   "version": "0.15.0",
   "author": "JWC agents",
   "projects": ["jwc", "lia", "pdo"],
-  "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements â†’ plan â†’ plan review + approval â†’ implementation â†’ implementation evaluation â†’ fix findings â†’ verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
+  "description": "A seven-stage delivery loop that carries work from requirements to verified completion: requirements → plan → plan review + approval → implementation → implementation evaluation → fix findings → verification. Every handoff is a JSON contract, and a deterministic runner owns the state machine.",
   "highlights": [
     {
       "label": "Builder",
@@ -24,7 +24,7 @@
     },
     {
       "label": "Orchestrator",
-      "text": "Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation â€” it loads no skill and reads no prompt file."
+      "text": "Deterministic runner (scripts/pipeline.mjs + runner/runner.mjs) owns SQLite state, script-enforced edges, stage hooks and validation — it loads no skill and reads no prompt file."
     },
     {
       "label": "Skills & audit",
@@ -381,7 +381,7 @@
             "evaluator (3, 5)",
             "verifier (7)"
           ],
-          "note": "One continuous builder session, the read-only watchtower sidecar, one evaluator session and one verifier session â€” the default."
+          "note": "One continuous builder session, the read-only watchtower sidecar, one evaluator session and one verifier session — the default."
         },
         {
           "sessions": 3,
