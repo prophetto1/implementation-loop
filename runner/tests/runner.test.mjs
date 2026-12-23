@@ -856,6 +856,101 @@ test('timeline stage_enter start supersedes the transition timestamp and resume-
   fsSync.rmSync(dir, { recursive: true, force: true });
 });
 
+test('two builder plan trials: a second stage-3 REWORK sends the plan to the evaluator finalization pass (attempt 3, APPROVED only)', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'finalize-run');
+  const finding = { id: 'F-01', severity: 'high', requirement: 'R-01', summary: 'Plan misses the rollback path' };
+  const harness = createFakeHarness({ verdicts: { '3': ['REWORK', 'REWORK', 'APPROVED'] }, findings: { '3': [finding] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Finalization pass run', harness });
+  assert.equal(result.status, 'done');
+  // Stage 3 runs at attempts 1 and 2 (builder revisions); after the second
+  // REWORK the plan goes back to the evaluator at attempt 3, not to stage 2.
+  assert.deepEqual(builderCalls(harness), [1, 2, 3, 2, 3, 3, 4, 5, 7]);
+  const stageThreeCalls = harness.calls.filter((c) => c.stage === 3 && !c.watch);
+  assert.deepEqual(stageThreeCalls.map((c) => c.attempt), [1, 2, 3]);
+  const log = await ws.readLog();
+  const messages = log.map((e) => e.message || '');
+  assert.ok(messages.some((m) => /stage 3 REWORK → stage 2 \(active, attempt 2\)/.test(m)));
+  assert.ok(messages.some((m) => /stage 3 REWORK → stage 3 \(active, attempt 3\)/.test(m)), 'second REWORK routes to the stage-3 finalization pass');
+  assert.ok(messages.some((m) => /finalization pass: evaluator finalizes the plan/.test(m)));
+  const summary = ws.state.show('finalize-run');
+  assert.ok(summary.events.some((e) => e.action === 'finalize' && e.stage === 3), 'finalize event recorded');
+  const approve = summary.events.find((e) => e.action === 'approve' && String(e.verdict || '').toUpperCase() === 'APPROVED');
+  assert.match(String(approve.note), /finalization pass: plan finalized and approved by the evaluator/);
+  assert.equal(summary.findings.every((f) => f.disposition === 'fixed'), true, 'plan findings closed on finalization approval');
+  const prompt = await ws.read('stage-3.prompt.md');
+  assert.match(prompt, /Finalization pass — you finalize the plan itself/);
+  assert.match(prompt, /REWORK is not available on this pass/);
+  assert.match(prompt, /Allowed verdicts for this stage: `APPROVED`/);
+  const handoff = await ws.readJson('approved-plan-handoff.json');
+  assert.equal(handoff.finalizedBy, 'evaluator');
+  assert.equal(handoff.builderCheck, 'pending');
+  assert.equal(handoff.planAttempt, 3);
+  assert.match(await ws.read('stage-4.prompt.md'), /Finalized plan check \(builder\)/);
+});
+
+test('REWORK on the finalization pass is rejected by the runner and auto-repairs to APPROVED', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'finalize-retry');
+  const finding = { id: 'F-01', severity: 'high', requirement: 'R-01', summary: 'Plan misses the rollback path' };
+  const harness = createFakeHarness({ verdicts: { '3': ['REWORK', 'REWORK', 'REWORK', 'APPROVED'] }, findings: { '3': [finding] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Finalization retry run', harness });
+  assert.equal(result.status, 'done');
+  const stageThreeCalls = harness.calls.filter((c) => c.stage === 3 && !c.watch);
+  assert.deepEqual(stageThreeCalls.map((c) => c.attempt), [1, 2, 3, 3], 'attempt 3 REWORK was rejected and the same attempt re-dispatched');
+  const log = await ws.readLog();
+  const invalid = log.filter((e) => e.type === 'invalid_verdict');
+  assert.equal(invalid.length, 1);
+  assert.match(invalid[0].message, /finalization pass/i);
+  assert.match(invalid[0].message, /Finalize the plan yourself/);
+  const prompt = await ws.read('stage-3.prompt.md');
+  assert.match(prompt, /Previous attempt rejected — auto-repair/);
+  assert.match(prompt, /finalization pass/);
+});
+
+test('the finalization pass cannot loop: it fails the stage when REWORK keeps coming back, and pipeline.mjs refuses REWORK there', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'finalize-fail');
+  const finding = { id: 'F-01', severity: 'high', requirement: 'R-01', summary: 'Plan misses the rollback path' };
+  const harness = createFakeHarness({ verdicts: { '3': ['REWORK', 'REWORK', 'REWORK'] }, findings: { '3': [finding] } });
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Finalization failure run', harness, workerRetries: 0 });
+  assert.equal(result.status, 'worker_failed');
+  assert.equal(result.stage, 3);
+  assert.equal(harness.calls.filter((c) => c.stage === 3 && !c.watch).length, 3, 'stage 3 ran attempts 1, 2 and the finalization pass only');
+  const state = ws.state.show('finalize-fail');
+  assert.equal(state.run.stage, 3);
+  assert.equal(state.run.status, 'active');
+  assert.equal(state.run.attempt, 3);
+  assert.throws(() => ws.state.verdict('finalize-fail', 'REWORK', { note: 'still not good' }), /finalization pass/);
+});
+
+test('the evaluator can finalize 02-plan.json itself on the finalization pass; the approval binds to the finalized hash', { timeout: 120_000 }, async (t) => {
+  const ws = await makeWorkspace(t, 'finalize-edit');
+  const planFile = path.join(ws.runsRoot, 'finalize-edit', '02-plan.json');
+  const finding = { id: 'F-01', severity: 'high', requirement: 'R-01', summary: 'Plan misses the rollback path' };
+  const base = createFakeHarness({ verdicts: { '3': ['REWORK', 'REWORK', 'APPROVED'] }, findings: { '3': [finding] } });
+  let editedHash = null;
+  const harness = {
+    calls: base.calls,
+    async dispatch(ctx) {
+      if (ctx.stage === 3 && !ctx.watch && ctx.attempt === 3) {
+        const plan = JSON.parse(await fs.readFile(planFile, 'utf8'));
+        plan.design.overview = `${plan.design.overview} (finalized by the evaluator: rollback path added)`;
+        await fs.writeFile(planFile, JSON.stringify(plan, null, 2) + '\n', 'utf8');
+        editedHash = createHash('sha256').update(await fs.readFile(planFile)).digest('hex');
+      }
+      return base.dispatch(ctx);
+    },
+  };
+  const result = await runPipeline({ ...ws.baseArgs, title: 'Evaluator finalizes plan', harness });
+  assert.equal(result.status, 'done');
+  assert.ok(editedHash, 'evaluator edited the plan on the finalization pass');
+  const summary = ws.state.show('finalize-edit');
+  assert.equal(summary.run.plan_hash, editedHash, 'approval binds to the finalized plan hash');
+  const handoff = await ws.readJson('approved-plan-handoff.json');
+  assert.equal(handoff.planHash, editedHash);
+  assert.equal(handoff.finalizedBy, 'evaluator');
+  assert.ok(handoff.note.includes('evaluator finalized this plan itself'));
+  assert.equal((await ws.readLog()).some((e) => e.type === 'invalid_artifact'), false, 'finalized plan passed the contract-2 re-validation');
+});
+
 function pathsFor(ws) {
   return createRunPaths(ws.runsRoot, path.basename(ws.runDir));
 }

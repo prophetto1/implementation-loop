@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { MAX_REPAIR_ATTEMPTS } from './run-layout.mjs';
 
 export function describeGate(summary) {
   const run = summary.run;
@@ -15,10 +16,7 @@ export function describeGate(summary) {
     return `Run ${run.id} done — stage 7 PASS. Final artifacts in ${runDirHint}.`;
   }
   if (run.status === 'stopped') {
-    if ((Number(run.repair_attempt) || 0) > 5 && Number(run.attempt) <= 5) {
-      return `Run ${run.id} stopped at stage ${run.stage} — repair limit reached (repair ${run.repair_attempt}, cap 5). Needs attention.`;
-    }
-    return `Run ${run.id} stopped at stage ${run.stage} — attempt limit reached (attempt ${run.attempt}, cap 5). Needs attention.`;
+    return `Run ${run.id} stopped at stage ${run.stage} — repair limit reached (repair ${run.repair_attempt}, cap ${MAX_REPAIR_ATTEMPTS}). Needs attention.`;
   }
   return `Run ${run.id} status ${run.status} at stage ${run.stage} (attempt ${run.attempt}).`;
 }

@@ -13,7 +13,9 @@
  *                4 implementation and 6 fix findings.
  *   watcher    - read-only sidecar alongside the builder at stages 4 and 6; writes
  *                04-watch.json / 06-watch.json (skill watchtower). Not a numbered stage.
- *   evaluator  - reviews and approves the plan (stage 3) and evaluates the
+ *   evaluator  - reviews and approves the plan (stage 3), finalizes the plan
+ *                itself on the finalization pass when both builder plan trials
+ *                were rejected (stage 3 attempt 3), and evaluates the
  *                implementation (stage 5).
  *   verifier   - the final verification (stage 7).
  */
@@ -29,6 +31,23 @@ export const AGENT_ROLES = {
 };
 
 export const APPROVAL_ROLE = 'plan-approver';
+
+/**
+ * Plan review attempts. The builder writes the plan on attempts 1 and 2
+ * (initial plan + one revision after the first REWORK). If stage 3 rejects
+ * both (two REWORK verdicts), attempt 3 is the evaluator's finalization pass:
+ * the evaluator finalizes the plan itself (editing 02-plan.json to close the
+ * remaining findings and partial coverage) and returns APPROVED. REWORK is not
+ * accepted on the finalization pass; the approved plan then goes back to the
+ * builder for a cursory check before implementation (stage 4).
+ */
+export const MAX_PLAN_TRIALS = 2;
+export const FINAL_PLAN_ATTEMPT = MAX_PLAN_TRIALS + 1;
+export const MAX_REPAIR_ATTEMPTS = 5;
+
+export function isFinalPlanAttempt(stage, attempt) {
+  return Number(stage) === 3 && Number(attempt) >= FINAL_PLAN_ATTEMPT;
+}
 
 // Stage metadata comes from the contract JSON files (contracts/NN-*.json).
 export const STAGES = Object.fromEntries(stageNumbers().map((stage) => {

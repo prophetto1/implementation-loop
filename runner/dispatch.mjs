@@ -75,7 +75,7 @@ export async function collectReferenceFiles(skillDir) {
 
 export async function buildWorkerPrompt({
   stage, runId, attempt, skillSlug, skillText, referenceFiles, inputs, openFindings, paths, allowed, contractText = '', previousErrors = [],
-  cwd = null,
+  cwd = null, finalPlanAttempt = false, planHandoffFinalized = false,
 }) {
   const meta = STAGES[stage];
   const inputLines = inputs.length
@@ -91,7 +91,7 @@ export async function buildWorkerPrompt({
 
 Run: \`${runId}\` · Attempt: ${attempt} · Skill: \`${skillSlug}\`
 
-You are the stage worker for stage ${stage} of the Implementation Loop. Apply the skill below to the input artifacts and write your stage output. You execute one stage only.${stage === 3 ? '\n\nYou are the independent **plan evaluator and approver**: you did not write the plan. Your APPROVED verdict both approves the plan and authorizes execution; REWORK returns concrete findings to the planner.' : ''}${stage === 4 ? `\n\nYou are the same builder session that wrote the requirements and plan: implement the approved plan delivered in the **approved plan handoff** (\`${paths.planHandoff}\`) — the same handoff copy the watchtower received. The **watchtower** is watching you work read-only against that approved plan and hash and will report drift, stalls, scope creep and unverified claims to the evaluator; every claim in your report needs evidence.` : ''}${stage === 6 ? `\n\nYou are the same builder session: address the implementation-evaluation findings and report the fixes against the **approved plan handoff** (\`${paths.planHandoff}\`) — the same handoff copy the watchtower watches with. Every claim needs evidence.` : ''}
+You are the stage worker for stage ${stage} of the Implementation Loop. Apply the skill below to the input artifacts and write your stage output. You execute one stage only.${stage === 3 ? '\n\nYou are the independent **plan evaluator and approver**: you did not write the plan. Your APPROVED verdict both approves the plan and authorizes execution; REWORK returns concrete findings to the planner.' : ''}${stage === 3 && finalPlanAttempt ? `\n\n## Finalization pass — you finalize the plan itself (attempt ${attempt})\nThe builder's plan trials are used up: both stage-2 attempts were rejected with REWORK. REWORK is not available on this pass; you must finalize the plan and return APPROVED. If the plan still has open findings or partial/missing coverage, finalize the plan yourself now: edit \`${paths.artifact(2)}\` directly to resolve the remaining findings and close the coverage gaps, keeping the stage-1 requirements and their R-xx IDs unchanged. Then write \`${paths.artifact(3)}\` with verdict APPROVED where:\n- \`evaluation.coverage\` has a row for every R-xx with status \`covered\` (or justified \`excluded\`) and evidence pointing at the finalized plan;\n- \`evaluation.priorFindings\` has a row for every open prior finding, disposition \`addressed\`, with evidence pointing at what you finalized (or why it is no longer a finding);\n- \`evaluation.findings\` is empty (no open critical/high/medium/low findings);\n- \`evaluation.planHash\` and \`approval.planHash\` both equal the sha256 of the finalized \`02-plan.json\`, computed after your last edit;\n- \`note\` and \`ruleApplied\` state that this was the finalization pass and summarize what you finalized.\nThe finalized plan is then sent back to the builder for a cursory check; if the builder has no objections it starts implementation (stage 4).` : ''}${stage === 4 ? `\n\nYou are the same builder session that wrote the requirements and plan: implement the approved plan delivered in the **approved plan handoff** (\`${paths.planHandoff}\`) — the same handoff copy the watchtower received. The **watchtower** is watching you work read-only against that approved plan and hash and will report drift, stalls, scope creep and unverified claims to the evaluator; every claim in your report needs evidence.` : ''}${stage === 4 && planHandoffFinalized ? `\n\n**Finalized plan check (builder):** both of your plan trials were rejected, so the evaluator finalized the plan itself on the finalization pass (the approved plan handoff records \`finalizedBy: evaluator\`). Before implementing, do a cursory check of the finalized \`02-plan.json\` against your last revision. If you have no objections, start implementation now. If you have a blocking objection, raise it to the evaluator in the room and in your implementation report; do not rewrite the approved plan.` : ''}${stage === 6 ? `\n\nYou are the same builder session: address the implementation-evaluation findings and report the fixes against the **approved plan handoff** (\`${paths.planHandoff}\`) — the same handoff copy the watchtower watches with. Every claim needs evidence.` : ''}
 
 ## Inputs
 ${inputLines}
@@ -129,7 +129,7 @@ ${skillText}
 }
 
 export async function dispatchStage({
-  harness, stage, runId, attempt, skillSlug, skillDir, inputFiles, openFindings, paths, previousErrors = [], allFindings = [],
+  harness, stage, runId, attempt, skillSlug, skillDir, inputFiles, openFindings, paths, previousErrors = [], allFindings = [], finalPlanAttempt = false,
 }) {
   const meta = STAGES[stage];
   const skillFile = path.join(skillDir, 'SKILL.md');
@@ -140,7 +140,16 @@ export async function dispatchStage({
     throw new Error(`stage ${stage} skill not found: ${skillFile}`);
   }
   const referenceFiles = await collectReferenceFiles(skillDir);
-  const allowed = allowedVerdicts(stage);
+  // Finalization pass: the evaluator finalizes the plan itself; only APPROVED is on offer.
+  const allowed = finalPlanAttempt && Number(stage) === 3 ? ['APPROVED'] : allowedVerdicts(stage);
+  // Stage 4 builder cursory check: did the evaluator finalize the approved plan?
+  let planHandoffFinalized = false;
+  if (Number(stage) === 4) {
+    try {
+      const handoff = JSON.parse((await fs.readFile(paths.planHandoff, 'utf8')).replace(/^\uFEFF/, ''));
+      planHandoffFinalized = Boolean(handoff && handoff.finalizedBy === 'evaluator');
+    } catch { /* legacy handoff without finalization metadata */ }
+  }
   const contractText = await loadContracts(stage);
   const inputs = [...inputFiles];
   if (stage === 1) {
@@ -158,6 +167,7 @@ export async function dispatchStage({
   }
   const prompt = await buildWorkerPrompt({
     stage, runId, attempt, skillSlug, skillText, referenceFiles, inputs, openFindings, paths, allowed, contractText, previousErrors,
+    finalPlanAttempt, planHandoffFinalized,
   });
   const promptPath = paths.prompt(stage);
   await fs.mkdir(paths.dir, { recursive: true });

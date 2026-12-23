@@ -31,11 +31,14 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { openPipelineDb, createRun, getRun, updateRun, addEvent, addFindings, resolveFindings, addWatchReport, addBlindReview, runSummary, nowIso } from './pipeline-db.mjs';
 import { loadStageContract, stageNumbers } from '../runner/contracts.mjs';
+import { MAX_PLAN_TRIALS, FINAL_PLAN_ATTEMPT } from '../runner/run-layout.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DB = path.resolve(HERE, '..', 'runs.db');
-const MAX_ATTEMPTS = 5;         // plan rework attempts (stage 3 REWORK -> 2)
 const MAX_REPAIR_ATTEMPTS = 5;  // implementation repair cycles (5 FINDINGS -> 6, 7 FAIL -> 6)
+// Plan rule: the builder gets MAX_PLAN_TRIALS plan trials (attempts 1 and 2).
+// If both are rejected (REWORK), the evaluator takes over on the finalization
+// pass (attempt 3): it finalizes the plan itself and must return APPROVED.
 
 /** sha256 of an artifact file, or null when the path is absent/not a file. */
 function sha256OfFile(file) {
@@ -104,14 +107,6 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
     updateRun(db, run.id, { stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair, updated_at: now });
     return { ...run, stage: toStage, status, attempt: newAttempt, repair_attempt: newRepair };
   };
-  const attemptCap = (fromStage, toStage) => {
-    const attempt = run.attempt + 1;
-    if (attempt > MAX_ATTEMPTS) {
-      updateRun(db, run.id, { status: 'stopped', attempt, updated_at: now });
-      return { ...run, status: 'stopped', attempt };
-    }
-    return go(toStage, 'active', attempt);
-  };
   const repairCap = (fromStage, toStage) => {
     const repair = (Number(run.repair_attempt) || 0) + 1;
     if (repair > MAX_REPAIR_ATTEMPTS) {
@@ -122,7 +117,7 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
   };
 
   if (run.status === 'done') fail('run is already done');
-  if (run.status === 'stopped') fail('run is stopped (attempt limit reached)');
+  if (run.status === 'stopped') fail(`run is stopped (repair limit reached, cap ${MAX_REPAIR_ATTEMPTS})`);
   if (!STAGES[stage]) fail('unknown stage ' + stage);
 
   const stageVerdicts = STAGES[stage].verdicts || [];
@@ -141,15 +136,27 @@ async function transition(db, run, { verdict, note, artifact, findings, by, plan
   }
   if (stage === 3) {
     if (verdictUp === 'REWORK') {
+      if (Number(run.attempt) >= FINAL_PLAN_ATTEMPT) {
+        fail(`stage 3 attempt ${run.attempt} is the finalization pass: the evaluator must finalize the plan itself and return APPROVED (REWORK is not accepted after ${MAX_PLAN_TRIALS} builder plan trials)`);
+      }
       addFindings(db, { runId: run.id, stage: 3, findings: findings || [], at: now });
-      record('loop', 3, 2);
-      return attemptCap(3, 2);
+      if (Number(run.attempt) < MAX_PLAN_TRIALS) {
+        record('loop', 3, 2);
+        return go(2, 'active', run.attempt + 1);
+      }
+      // Both builder plan trials were rejected: the plan goes back to the
+      // evaluator for the finalization pass. It finalizes the plan itself
+      // (editing 02-plan.json) and must return APPROVED.
+      addEvent(db, { runId: run.id, stage: 3, action: 'finalize', verdict: null, note: `builder plan trials exhausted (${MAX_PLAN_TRIALS}): evaluator finalization pass`, artifact: null, attempt: run.attempt + 1, at: now });
+      fireHook({ action: 'finalize', run: { ...run, stage: 3, attempt: run.attempt + 1 }, fromStage: 3, toStage: 3, verdict: null, note: 'evaluator finalizes the plan' });
+      return go(3, 'active', run.attempt + 1);
     }
     const approver = (by && String(by).trim()) || APPROVER_ROLE;
     const resolvedPlanHash = (planHash && String(planHash).trim()) || run.plan_hash || null;
+    const finalizationNote = Number(run.attempt) >= FINAL_PLAN_ATTEMPT ? ' [finalization pass: plan finalized and approved by the evaluator]' : '';
     // The plan passed evaluation and approval: close the plan findings.
     resolveFindings(db, run.id, [3]);
-    addEvent(db, { runId: run.id, stage: 3, action: 'approve', verdict: 'APPROVED', note: `approved by ${approver}${note ? ' - ' + note : ''}`, artifact: artifact || null, attempt: run.attempt, at: now });
+    addEvent(db, { runId: run.id, stage: 3, action: 'approve', verdict: 'APPROVED', note: `approved by ${approver}${note ? ' - ' + note : ''}${finalizationNote}`, artifact: artifact || null, attempt: run.attempt, at: now });
     updateRun(db, run.id, {
       stage: 4, status: 'active', approved_by: approver, approved_at: now,
       plan_hash: resolvedPlanHash, updated_at: now,
@@ -269,7 +276,7 @@ async function main() {
       planHash: flags['plan-hash'] && flags['plan-hash'] !== true ? String(flags['plan-hash']) : null,
     });
     if (next.status === 'done') console.log(`run ${run.id}: done`);
-    else if (next.status === 'stopped') console.log(`run ${run.id}: stopped - ${(Number(next.repair_attempt) || 0) > MAX_REPAIR_ATTEMPTS && run.attempt <= MAX_ATTEMPTS ? `repair limit (${MAX_REPAIR_ATTEMPTS})` : `attempt limit (${MAX_ATTEMPTS})`} reached`);
+    else if (next.status === 'stopped') console.log(`run ${run.id}: stopped - repair limit (${MAX_REPAIR_ATTEMPTS}) reached`);
     else console.log(`run ${run.id}: stage ${run.stage} -> ${next.stage} (${STAGES[next.stage].skill}) attempt ${next.attempt}`);
     return;
   }

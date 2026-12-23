@@ -121,7 +121,7 @@
     "runner/verdict.mjs validates the top-level verdict envelope (stage, runId, skill, allowed verdict, note, findings), enforces the blocking-finding rule on positive verdicts (stages 3, 5 and 7), and validates the embedded evaluation payload (verdict agreement, counts, coverage, prior findings, watch irregularities).",
     "A rejected output JSON or watch report is re-dispatched up to workerRetries with the rejection list appended to the next prompt as a \"Previous attempt rejected ? auto-repair\" section.",
     "Findings are copied to stage-<N>.findings.json and passed to pipeline.mjs verdict --findings (stored in runs.db).",
-    "scripts/pipeline.mjs enforces the edges, the plan-rework attempt cap (MAX_ATTEMPTS = 5), the implementation repair-cycle cap (MAX_REPAIR_ATTEMPTS = 5), the artifact sha256 on stage events, the watch/blind telemetry tables, and records approved_by / plan_hash on stage-3 APPROVED.",
+    "scripts/pipeline.mjs enforces the edges, the plan rule (MAX_PLAN_TRIALS = 2 builder plan trials at stage 2; a second REWORK sends the plan to the stage-3 finalization pass, FINAL_PLAN_ATTEMPT = 3, where the evaluator finalizes the plan itself and must APPROVE), the implementation repair-cycle cap (MAX_REPAIR_ATTEMPTS = 5), the artifact sha256 on stage events, the watch/blind telemetry tables, and records approved_by / plan_hash on stage-3 APPROVED.",
     "Stage 7 PASS is the only path to done."
   ]
 }

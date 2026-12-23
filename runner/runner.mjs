@@ -30,7 +30,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AGENT_ROLES, APPROVAL_ROLE, STAGES, allowedVerdicts, createRunPaths, isGateStatus, watchMeta, watchedStages, blindReviewMeta } from './run-layout.mjs';
+import { AGENT_ROLES, APPROVAL_ROLE, STAGES, allowedVerdicts, createRunPaths, isGateStatus, watchMeta, watchedStages, blindReviewMeta, MAX_PLAN_TRIALS, FINAL_PLAN_ATTEMPT, isFinalPlanAttempt } from './run-layout.mjs';
 import { createStateAdapter } from './state.mjs';
 import { readStageOutputFile } from './verdict.mjs';
 import { validateArtifacts, validateWatchArtifact, validateBlindReviewArtifact } from './guardrails.mjs';
@@ -252,6 +252,9 @@ function sha256FileHex(file) {
 }
 
 function planHandoffDocument(paths, run, planHash) {
+  // Attempts 1..MAX_PLAN_TRIALS are builder plan trials; FINAL_PLAN_ATTEMPT is
+  // the evaluator's finalization pass (it finalizes the plan itself).
+  const finalizedByEvaluator = Number(run.attempt) >= FINAL_PLAN_ATTEMPT;
   return {
     runId: run.id,
     stage: 3,
@@ -262,8 +265,13 @@ function planHandoffDocument(paths, run, planHash) {
     approvalArtifact: path.basename(paths.artifact(3)),
     approvedBy: run.approved_by || APPROVAL_ROLE,
     approvedAt: run.approved_at || new Date().toISOString(),
+    planAttempt: Number(run.attempt) || 1,
+    finalizedBy: finalizedByEvaluator ? 'evaluator' : 'builder',
+    builderCheck: finalizedByEvaluator ? 'pending' : null,
     deliveredTo: ['builder', 'watcher'],
-    note: 'Approved plan handoff — delivered to the builder (implementer) and to the watchtower, which watches the builder against this exact plan and hash. Any change to the plan invalidates the approval.',
+    note: finalizedByEvaluator
+      ? 'Approved plan handoff — the evaluator finalized this plan itself on the finalization pass after both builder plan trials were rejected. Returned to the builder for a cursory check; if the builder has no objections it starts implementation. Delivered to the builder and the watchtower; any change to the plan invalidates the approval.'
+      : 'Approved plan handoff — delivered to the builder (implementer) and to the watchtower, which watches the builder against this exact plan and hash. Any change to the plan invalidates the approval.',
   };
 }
 
@@ -411,12 +419,16 @@ export async function runPipeline({
     const meta = STAGES[stage];
     if (!meta) throw new Error(`unknown stage ${stage}`);
     const allowed = allowedVerdicts(stage);
+    // Finalization pass: stage 3 after both builder plan trials (attempts
+    // 1..MAX_PLAN_TRIALS) were rejected. The evaluator finalizes the plan
+    // itself and must APPROVE; REWORK is not eligible.
+    const finalPlanAttempt = isFinalPlanAttempt(stage, run.attempt);
     const skillDir = path.join(cfg.skillsRoot, meta.skill);
     const inputs = await existingInputs(paths, stage);
     const openFindings = openFindingsOf(summary);
     // Exact dispatch start for the timeline: the segment between the previous
     // transition and this event is small runner preflight time, not stage work.
-    notify.notify({ type: 'stage_enter', runId, stage, message: `stage ${stage} dispatch started (${meta.skill}, role ${meta.role}, attempt ${run.attempt})` });
+    notify.notify({ type: 'stage_enter', runId, stage, message: `stage ${stage} dispatch started (${meta.skill}, role ${meta.role}, attempt ${run.attempt}${finalPlanAttempt ? ` — finalization pass: evaluator finalizes the plan (builder trials ${MAX_PLAN_TRIALS} exhausted)` : ''})` });
     refreshDocs();
 
     let accepted = null;
@@ -449,7 +461,7 @@ export async function runPipeline({
           harness: workerForStage(stage), stage, runId, attempt: run.attempt, skillSlug: meta.skill, skillDir,
           inputFiles: inputs, openFindings, paths,
           previousErrors,
-          allFindings,
+          allFindings, finalPlanAttempt,
         });
       } catch (error) {
         builderError = error;
@@ -461,12 +473,24 @@ export async function runPipeline({
       if (builderError) throw builderError;
 
       const check = readStageOutputFile(paths.artifact(stage), {
-        stage, runId, skill: meta.skill, allowed,
+        stage, runId, skill: meta.skill, allowed, finalPlanAttempt,
       });
       if (check.ok) {
         const guard = validateArtifacts({
           stage, verdict: check.verdict.verdict, paths, openFindings, findings: allFindings,
         });
+        // Finalization pass: the evaluator edited 02-plan.json itself, so the
+        // finalized plan artifact is re-validated against contract 2 before approval.
+        if (guard.ok && finalPlanAttempt && stage === 3 && check.verdict.verdict === 'APPROVED') {
+          const planCheck = readStageOutputFile(paths.artifact(2), { stage: 2, runId, skill: STAGES[2].skill, allowed: STAGES[2].verdicts });
+          const planGuard = planCheck.ok
+            ? validateArtifacts({ stage: 2, verdict: planCheck.verdict.verdict, paths, openFindings: [], findings: planCheck.findings })
+            : { ok: false, errors: planCheck.errors };
+          if (!planGuard.ok) {
+            guard.ok = false;
+            guard.errors = [`finalized 02-plan.json is invalid: ${planGuard.errors.join('; ')}`, ...(guard.errors || [])];
+          }
+        }
         if (guard.ok) {
           if (watch) {
             let watchCheck = watchError ? { ok: false, errors: [watchError.message] } : validateWatchArtifact({ watchStage: stage, paths });

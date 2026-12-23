@@ -151,17 +151,26 @@ function validateEvaluationPayload(payload, { stage, verdict, findings, errors }
   }
 }
 
-export function validateStageOutput(raw, { stage, runId, skill, allowed = STAGE_RULES[stage]?.allowed || ['DONE'] } = {}) {
+export function validateStageOutput(raw, { stage, runId, skill, allowed = STAGE_RULES[stage]?.allowed || ['DONE'], finalPlanAttempt = false } = {}) {
   const errors = [];
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, errors: ['stage output is not a JSON object'], verdict: null, findings: [] };
   }
   if (raw.stage !== stage) errors.push(`stage ${JSON.stringify(raw.stage)} does not match current stage ${stage}`);
-  if (raw.runId !== runId) errors.push(`runId ${JSON.stringify(raw.runId)} does not match ${runId}`);
+  if (raw.runId !== runId) errors.push(`runId ${JSON.stringify(raw.runId)} does not match run ${runId}`);
   if (typeof raw.skill !== 'string' || !raw.skill.trim()) errors.push('skill is missing');
   else if (skill && raw.skill !== skill) errors.push(`skill ${JSON.stringify(raw.skill)} does not match ${skill}`);
   const verdict = typeof raw.verdict === 'string' ? raw.verdict.toUpperCase() : '';
-  if (!verdict || !allowed.includes(verdict)) errors.push(`verdict ${JSON.stringify(raw.verdict)} is not one of ${allowed.join(', ')}`);
+  // Finalization pass (stage 3 after both builder plan trials were rejected):
+  // the evaluator finalizes the plan itself and must return APPROVED.
+  const effectiveAllowed = finalPlanAttempt && Number(stage) === 3 ? ['APPROVED'] : allowed;
+  if (!verdict || !effectiveAllowed.includes(verdict)) {
+    if (finalPlanAttempt && Number(stage) === 3 && verdict === 'REWORK') {
+      errors.push('stage 3 attempt is the evaluator finalization pass: both builder plan trials were rejected, so REWORK is not allowed. Finalize the plan yourself (edit 02-plan.json to resolve the open findings and any partial coverage), then write APPROVED with evaluation.planHash and approval.planHash set to the sha256 of the finalized 02-plan.json and every prior finding dispositioned addressed with evidence.');
+    } else {
+      errors.push(`verdict ${JSON.stringify(raw.verdict)} is not one of ${effectiveAllowed.join(', ')}`);
+    }
+  }
   if (typeof raw.note !== 'string' || !raw.note.trim()) errors.push('note is missing');
   if (raw.findings !== undefined && !Array.isArray(raw.findings)) errors.push('findings must be an array');
 

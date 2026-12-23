@@ -12,7 +12,7 @@
   "artifact": "03-plan-review.json",
   "output": "runs/<run-id>/03-plan-review.json",
   "verdicts": ["APPROVED", "REWORK"],
-  "verdictRule": "APPROVED only if every R-xx is covered (or justified exclusion), every prior finding is addressed, zero critical/high findings are open, and the plan names verifiable checks; otherwise REWORK. APPROVED records the plan approval (approved_by: plan-approver + sha256 of 02-plan.json).",
+  "verdictRule": "APPROVED only if every R-xx is covered (or justified exclusion), every prior finding is addressed, zero critical/high findings are open, and the plan names verifiable checks; otherwise REWORK. APPROVED records the plan approval (approved_by: plan-approver + sha256 of 02-plan.json). Finalization pass: the builder gets two plan trials (attempts 1 and 2); if both are rejected, stage 3 attempt 3 is the evaluator's finalization pass. REWORK is not available there: the evaluator finalizes the plan itself (editing 02-plan.json to close the open findings and partial coverage) and returns APPROVED with the finalized plan hash and finalization.finalized = true.",
   "positiveVerdict": "APPROVED",
   "negativeVerdict": "REWORK",
   "evaluationPayload": true,
@@ -25,6 +25,7 @@
   "rules": [
     "The evaluator is an independent agent: it never authored the plan or the implementation and sees only the run artifacts and repo evidence.",
     "Stage 3 APPROVED only if: every R-xx is covered (or justified exclusion), every prior finding is addressed, zero critical/high findings are open, and the plan names verifiable checks. Otherwise REWORK.",
+    "Finalization pass (stage 3 attempt 3): the builder gets two plan trials (attempts 1 and 2). If both return REWORK, the plan goes back to the evaluator instead of the builder on attempt 3. REWORK is rejected on the finalization pass; the evaluator must finalize the plan itself (edit 02-plan.json to resolve the open findings and partial coverage, keeping the stage-1 requirements), then return APPROVED with evaluation.planHash and approval.planHash equal to the sha256 of the finalized 02-plan.json and finalization.finalized = true. The approved plan is then returned to the builder for a cursory check before implementation (stage 4).",
     "REWORK requires at least one finding with id, severity, requirement, evidence, observed, expected and requiredChange (findings.schema.json).",
     "A worker cannot change a verdict to a softer one; the runner re-validates the output JSON and rejects an APPROVED verdict that violates the rule.",
     "The evaluation object inside this output JSON follows contracts/evaluation.schema.json; findings follow contracts/findings.schema.json; verdict, note and findings are the top-level envelope fields and the evaluation verdict must agree with the top-level verdict.",
@@ -65,6 +66,16 @@
           "planHash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
           "approvedBy": { "type": "string", "const": "plan-approver" },
           "scope": { "type": "string", "minLength": 1 }
+        }
+      },
+      "finalization": {
+        "type": "object",
+        "description": "Present on the finalization pass (stage 3 attempt 3) when the evaluator finalized the plan itself after both builder plan trials were rejected.",
+        "required": ["finalized", "summary"],
+        "properties": {
+          "finalized": { "type": "boolean" },
+          "editedPlan": { "type": "boolean" },
+          "summary": { "type": "string", "minLength": 1 }
         }
       }
     }

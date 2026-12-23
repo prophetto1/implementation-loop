@@ -113,7 +113,8 @@ Every stage contract in `contracts/` carries the full JSON Schema and a complete
 - Stage 3 records the approved plan hash and writes `approved-plan-handoff.json`, delivered to both the builder and the watchtower.
 - A positive verdict (`APPROVED`, `PASS`) is rejected if any finding is `critical`/`high`, if coverage is missing/partial, or if any open finding/watch irregularity is not dispositioned.
 - Artifact guardrails check required sections/fields; rejected output is re-dispatched with the failure list appended to the next prompt (auto-repair), up to `workerRetries`.
-- The attempt cap is 5; stage 7 `PASS` is the only path to `done`.
+- The builder gets two plan trials (stage 2 attempts 1 and 2). A second stage-3 `REWORK` routes the plan to the **finalization pass** (stage 3 attempt 3): `REWORK` is no longer accepted there, and the evaluator finalizes the plan itself (editing `02-plan.json` to close the remaining findings and coverage gaps) and returns `APPROVED`. The finalized plan goes back to the builder for a cursory check before implementation starts; `finalizedBy: "evaluator"` is recorded in `approved-plan-handoff.json`.
+- Implementation repair cycles are capped at 5; stage 7 `PASS` is the only path to `done`.
 
 ## Configuration
 

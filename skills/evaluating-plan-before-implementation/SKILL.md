@@ -47,6 +47,23 @@ plan for functional completeness and holistic quality before execution."
 - You want to catch problems before they become implementation problems
 - The user asks whether a plan is ready to hand off to an implementer
 
+## Finalization pass (Implementation Loop stage 3, attempt 3)
+
+Normally the evaluator only reviews and never rewrites the plan: the builder gets two plan trials (attempts 1 and 2). If both are rejected with `REWORK`, the evaluator takes over on the finalization pass (attempt 3). On that pass `REWORK` is unavailable and you must finalize the plan yourself:
+
+1. Edit `02-plan.json` directly in the run directory to resolve every remaining open finding and every partial/missing coverage row. Keep the stage-1 requirements and their `R-xx` IDs unchanged. This in-place edit is the authorized exception to "do not edit the author's artifact".
+2. Compute the `sha256` of the finalized `02-plan.json` after your last edit.
+3. Write `03-plan-review.json` with verdict `APPROVED`:
+   - `evaluation.verdict` = `APPROVED`, `findings` = `[]`;
+   - `evaluation.coverage` has a row for every `R-xx` with status `covered` (or justified `excluded`) and evidence pointing at the finalized plan;
+   - `evaluation.priorFindings` dispositions every open prior finding as `addressed`, with evidence tied to your finalized plan (or why it is no longer a finding);
+   - `evaluation.planHash` and `approval.planHash` both equal the new `sha256`;
+   - `evaluation.counts.requirements`, `covered`, `missing` agree with the coverage rows;
+   - `finalization: { "finalized": true, "editedPlan": true, "summary": "<what you finalized>" }`.
+4. `note` and `ruleApplied` state that this was the finalization pass and summarize what you finalized.
+
+The finalized plan is then returned to the builder for a cursory check; if the builder has no objections, implementation starts. You are approving work you finalized yourself, so make those edits carefully and keep the plan contract-valid.
+
 ## When NOT to Use
 
 - You need to write a plan from scratch — use `investigating-and-writing-plan`
